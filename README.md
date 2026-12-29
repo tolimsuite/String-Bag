@@ -18,15 +18,19 @@ String-Bag/
 │     ├─ Cargo.toml
 │     └─ src/{lib.rs,congestion/,kcp/,quic/,transport/}
 ├─ core/                    # Tauri 2 后端（Rust）
-├─ src/                     # 前端（Umi Max + Ant Design 6）
-│  ├─ modules/overview/     # 概览模块（index / components / hooks / model / requests / style）
-│  ├─ modules/requests/     # 请求模块（连接 / DNS 活动列表、概览与详情）
-│  ├─ layouts/              # 布局（basic-layout / menu / style）
-│  ├─ components/           # 公共组件（locale-switch 等）
+├─ src/                     # 前端（Umi Max + Ant Design 6 + GSAP）
+│  ├─ modules/overview/     # 概览（实时状态 / 上下行 / 内存 / 服务 / 加速开关与提升幅度）
+│  ├─ modules/requests/     # 请求（连接 / DNS 列表、概览仪表盘、连接与 DNS 详情）
+│  ├─ modules/config/       # 配置（调优方案、系统参数、快照与应用/回滚报告）
+│  ├─ modules/traffic/      # 流量统计（实时趋势、主机排行、分流占比、连接池与自适应窗口）
+│  ├─ modules/tools/        # 工具（诊断、内核自检、HTTP 调试、算法 / QoS / 数据 / 传输）
+│  ├─ layouts/              # 布局（basic-layout / menu / style / 页面切换动效）
+│  ├─ components/           # 公共组件库（SurfaceCard / PageHeader / PillTabs / StatTile / KeyValuePanel / AnimatedNumber / Reveal / PageTransition / ContextMenu / Sparkline 等）
+│  ├─ hooks/                # 公共 hooks（use-traffic-meter）
 │  ├─ constant/             # 全局常量与枚举
-│  ├─ locales/              # 中英文文案（zh-CN / en-US）
+│  ├─ locales/              # 全局中英文文案 + 合并各模块局部文案
 │  ├─ styles/               # 全局样式
-│  ├─ utils/                # 公共工具
+│  ├─ utils/                # 公共工具（格式化 / 流量序列 / 剪贴板 / 错误）
 │  ├─ requests.ts           # Tauri 命令调用封装
 │  ├─ system-config.ts      # 系统品牌配置
 │  ├─ app.tsx               # 运行时配置（antd 主题、错误边界）
