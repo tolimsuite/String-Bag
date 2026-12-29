@@ -1,0 +1,40 @@
+[package]
+name = "queen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "String-Bag transport algorithms: congestion control, KCP core and QUIC vendor registry"
+
+[dependencies]
+log = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["net", "rt", "time", "sync", "macros", "io-util"] }
+thiserror = "2"
+bytes = "1"
+dashmap = "6"
+crossbeam-queue = "0.3"
+parking_lot = "0.12"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+priority-queue = "2"
+either = "1"
+smallvec = "1"
+getrandom = "0.2"
+aes-gcm = { version = "0.10", optional = true }
+chacha20poly1305 = { version = "0.10", optional = true }
+
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-time = { version = "0.5", features = ["std"] }
+embassy-net = { version = "0.9", features = ["udp", "proto-ipv4", "proto-ipv6", "medium-ethernet"] }
+embassy-sync = "0.9"
+embassy-futures = "0.1"
+heapless = "0.9"
+static_cell = "2"
+
+[build-dependencies]
+cc = "1"
+
+[features]
+default = ["std", "fastack_conserve"]
+std = ["alloc"]
+alloc = []
+fastack_conserve = []
+aead = ["dep:aes-gcm", "dep:chacha20poly1305"]
