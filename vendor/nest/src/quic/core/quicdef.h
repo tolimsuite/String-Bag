@@ -1,0 +1,710 @@
+typedef struct QUIC_BINDING QUIC_BINDING;
+typedef struct QUIC_OPERATION QUIC_OPERATION;
+typedef struct QUIC_WORKER QUIC_WORKER;
+typedef struct QUIC_WORKER_POOL QUIC_WORKER_POOL;
+typedef struct QUIC_REGISTRATION QUIC_REGISTRATION;
+typedef struct QUIC_CONFIGURATION QUIC_CONFIGURATION;
+typedef struct QUIC_LISTENER QUIC_LISTENER;
+typedef struct QUIC_CONGESTION_CONTROL QUIC_CONGESTION_CONTROL;
+typedef struct QUIC_CONNECTION QUIC_CONNECTION;
+typedef struct QUIC_STREAM QUIC_STREAM;
+typedef struct QUIC_PACKET_BUILDER QUIC_PACKET_BUILDER;
+typedef struct QUIC_CID_LIST_ENTRY QUIC_CID_LIST_ENTRY;
+typedef struct QUIC_PATH QUIC_PATH;
+typedef struct QUIC_PATH_SET QUIC_PATH_SET;
+typedef struct QUIC_RX_PACKET QUIC_RX_PACKET;
+
+
+
+
+
+#define QUIC_INITIAL_RTT                        333
+
+
+
+
+
+#define QUIC_MIN_INITIAL_PACKET_LENGTH          1200
+
+
+
+
+
+
+#define QUIC_MIN_UDP_PAYLOAD_LENGTH_FOR_VN      QUIC_MIN_INITIAL_PACKET_LENGTH
+
+
+
+
+#define QUIC_INITIAL_WINDOW_PACKETS             10
+
+
+
+
+
+#define QUIC_MAX_CONNECTION_ID_LENGTH_INVARIANT 255
+#define QUIC_MAX_CONNECTION_ID_LENGTH_V1        20
+
+
+
+
+
+#define QUIC_MIN_INITIAL_CONNECTION_ID_LENGTH   8
+
+
+
+
+
+
+#define QUIC_AMPLIFICATION_RATIO                3
+
+
+
+
+
+#define QUIC_PACKET_REORDER_THRESHOLD           3
+
+
+
+
+
+#define QUIC_TIME_REORDER_THRESHOLD(rtt)        ((rtt) + ((rtt) / 8))
+
+
+
+
+
+#define QUIC_PERSISTENT_CONGESTION_THRESHOLD    2
+
+
+
+
+
+#define QUIC_CLOSE_PTO_COUNT                    3
+
+
+
+
+
+#define QUIC_PATH_VALIDATION_PTO_COUNT          3
+
+
+
+
+
+
+
+#define QUIC_PATH_VALIDATION_MIN_INITIAL_RTT_MULTIPLE   6
+
+
+
+
+
+#define QUIC_PERSISTENT_CONGESTION_WINDOW_PACKETS   2
+
+
+
+
+
+#define QUIC_MIN_ACK_SEND_NUMBER                2
+
+
+
+
+
+#define QUIC_MIN_REORDERING_THRESHOLD           1
+
+
+
+
+#define QUIC_STATELESS_RESET_TOKEN_LENGTH       16
+
+
+
+
+#define QUIC_MIN_STATELESS_RESET_PACKET_LENGTH  (5 + QUIC_STATELESS_RESET_TOKEN_LENGTH)
+
+
+
+
+
+#define QUIC_RECOMMENDED_STATELESS_RESET_PACKET_LENGTH (25 + QUIC_STATELESS_RESET_TOKEN_LENGTH)
+
+
+
+
+
+
+#define QUIC_MAX_PARTITION_COUNT                512
+
+
+
+
+
+#define QUIC_MAX_THROUGHPUT_PARTITION_OFFSET    2
+
+
+
+
+
+#define QUIC_DEFAULT_RETRY_MEMORY_FRACTION      65
+
+
+
+
+#define QUIC_MAX_WORKER_QUEUE_DELAY             250
+
+
+
+
+
+#define QUIC_MAX_STATELESS_OPERATIONS           16
+
+
+
+
+
+#define QUIC_MAX_BINDING_STATELESS_OPERATIONS   100
+
+
+
+
+
+#define QUIC_STATELESS_OPERATION_EXPIRATION_MS  100
+
+
+
+
+
+#define QUIC_MAX_OPERATIONS_PER_DRAIN           16
+
+
+
+
+
+
+#define QUIC_MAX_DATAGRAMS_PER_SEND             40
+
+
+
+
+
+#define QUIC_STREAM_SEND_BATCH_COUNT            8
+
+
+
+
+#define QUIC_MAX_RECEIVE_BATCH_COUNT            32
+
+
+
+
+#define QUIC_MAX_CRYPTO_BATCH_COUNT             8
+
+
+
+
+
+#define QUIC_MAX_RECEIVE_FLUSH_COUNT            100
+
+
+
+
+
+
+#define QUIC_MAX_PENDING_DATAGRAMS              (QUIC_INITIAL_WINDOW_PACKETS + 5)
+
+
+
+
+#define QUIC_MAX_TLS_CLIENT_SEND_BUFFER         (4 * 1024)
+
+
+
+
+#define QUIC_MAX_TLS_SERVER_SEND_BUFFER         (8 * 1024)
+
+
+
+
+#define QUIC_DEFAULT_STREAM_FC_WINDOW_SIZE      0x10000
+
+
+
+
+#define QUIC_DEFAULT_STREAM_RECV_BUFFER_SIZE    0x1000
+
+
+
+
+#define QUIC_DEFAULT_CONN_FLOW_CONTROL_WINDOW   0x1000000
+
+
+
+
+#define QUIC_MAX_RANGE_ALLOC_SIZE               0x100000
+#define QUIC_MAX_RANGE_DUPLICATE_PACKETS        0x1000
+#define QUIC_MAX_RANGE_ACK_PACKETS              0x800
+#define QUIC_MAX_RANGE_DECODE_ACKS              0x1000
+
+CXPLAT_STATIC_ASSERT(IS_POWER_OF_TWO(QUIC_MAX_RANGE_ALLOC_SIZE), "Must be power of two");
+CXPLAT_STATIC_ASSERT(IS_POWER_OF_TWO(QUIC_MAX_RANGE_DUPLICATE_PACKETS), "Must be power of two");
+CXPLAT_STATIC_ASSERT(IS_POWER_OF_TWO(QUIC_MAX_RANGE_ACK_PACKETS), "Must be power of two");
+CXPLAT_STATIC_ASSERT(IS_POWER_OF_TWO(QUIC_MAX_RANGE_DECODE_ACKS), "Must be power of two");
+
+
+
+
+
+#define QUIC_DPLPMTUD_MIN_MTU                   (QUIC_MIN_INITIAL_PACKET_LENGTH + \
+                                                CXPLAT_MIN_IPV6_HEADER_SIZE + \
+                                                CXPLAT_UDP_HEADER_SIZE)
+
+
+
+
+
+
+
+#define QUIC_INITIAL_PACKET_LENGTH              1240
+
+CXPLAT_STATIC_ASSERT(QUIC_INITIAL_PACKET_LENGTH >= QUIC_MIN_INITIAL_PACKET_LENGTH, "Packet length too small");
+
+
+
+
+#define QUIC_DPLPMTUD_DEFAULT_MIN_MTU           (QUIC_INITIAL_PACKET_LENGTH + \
+                                                CXPLAT_MIN_IPV6_HEADER_SIZE + \
+                                                CXPLAT_UDP_HEADER_SIZE)
+
+
+
+
+#define QUIC_DPLPMTUD_DEFAULT_MAX_MTU           1500
+
+
+
+
+
+
+
+#define QUIC_MAX_CALLBACK_TIME_WARNING          MS_TO_US(10)
+#define QUIC_MAX_CALLBACK_TIME_ERROR            MS_TO_US(1000)
+
+
+
+
+
+
+
+#define QUIC_DEFAULT_DISCONNECT_TIMEOUT         16000
+
+
+
+
+
+#define QUIC_MAX_DISCONNECT_TIMEOUT             600000
+
+CXPLAT_STATIC_ASSERT(
+    QUIC_DEFAULT_DISCONNECT_TIMEOUT <= QUIC_MAX_DISCONNECT_TIMEOUT,
+    "Default disconnect timeout should always be less than max");
+
+
+
+
+#define QUIC_DEFAULT_IDLE_TIMEOUT               30000
+
+
+
+
+#define QUIC_DEFAULT_HANDSHAKE_IDLE_TIMEOUT     10000
+
+
+
+
+
+#define QUIC_CLOSING_RESPONSE_MIN_INTERVAL      5000
+
+
+
+
+#define QUIC_DEFAULT_KEEP_ALIVE_ENABLE          FALSE
+
+
+
+
+#define QUIC_DEFAULT_KEEP_ALIVE_INTERVAL        0
+
+
+
+
+
+#define QUIC_RECV_BUFFER_DRAIN_RATIO            4
+
+
+
+
+#define QUIC_DEFAULT_SEND_BUFFERING_ENABLE      TRUE
+
+
+
+
+#define QUIC_DEFAULT_IDEAL_SEND_BUFFER_SIZE     0x20000
+
+
+
+
+
+#define QUIC_MAX_IDEAL_SEND_BUFFER_SIZE         0x8000000
+
+
+
+
+
+#define QUIC_MIN_SEND_ALLOWANCE                 76
+
+
+
+
+
+#define QUIC_MIN_PACKET_SPARE_SPACE             64
+
+
+
+
+#define QUIC_MAX_PATH_COUNT                     4
+
+
+
+
+#define QUIC_ACTIVE_CONNECTION_ID_LIMIT         4
+
+CXPLAT_STATIC_ASSERT(
+    2 <= QUIC_ACTIVE_CONNECTION_ID_LIMIT,
+    "Should always be more than the spec minimum");
+
+CXPLAT_STATIC_ASSERT(
+    QUIC_MAX_PATH_COUNT <= QUIC_ACTIVE_CONNECTION_ID_LIMIT,
+    "Should always have enough CIDs for all paths");
+
+
+
+
+#define QUIC_DEFAULT_SEND_PACING                TRUE
+
+
+
+
+#define QUIC_MIN_PACING_RTT                     1000
+
+
+
+
+#define QUIC_SEND_PACING_INTERVAL               1000
+
+
+
+
+
+#define QUIC_DEFAULT_MAX_BYTES_PER_KEY          0x4000000000
+
+
+
+
+#define QUIC_DEFAULT_SEND_IDLE_TIMEOUT_MS       1000
+
+
+
+
+#define QUIC_ACK_DELAY_EXPONENT                 8
+
+
+
+
+
+#define QUIC_STATELESS_RETRY_KEY_LIFETIME_MS    30000
+
+
+
+
+#define QUIC_DEFAULT_MIGRATION_ENABLED          TRUE
+
+
+
+
+#define QUIC_DEFAULT_LOAD_BALANCING_MODE        QUIC_LOAD_BALANCING_DISABLED
+
+
+
+
+#define QUIC_DEFAULT_DATAGRAM_RECEIVE_ENABLED   FALSE
+
+
+
+
+
+#define QUIC_DEFAULT_MAX_DATAGRAM_LENGTH        0xFFFF
+
+
+
+
+
+#define QUIC_DEFAULT_SERVER_RESUMPTION_LEVEL    QUIC_SERVER_NO_RESUME
+
+
+
+
+
+#define CXPLAT_TLS_RESUMPTION_TICKET_VERSION_V1    1
+#define CXPLAT_TLS_RESUMPTION_TICKET_VERSION_V2    2
+
+
+
+
+#define CXPLAT_TLS_RESUMPTION_TICKET_VERSION       CXPLAT_TLS_RESUMPTION_TICKET_VERSION_V1
+
+
+
+
+#define CXPLAT_TLS_RESUMPTION_TICKET_MAX_VERSION   CXPLAT_TLS_RESUMPTION_TICKET_VERSION_V2
+
+
+
+
+
+#define CXPLAT_TLS_RESUMPTION_CLIENT_TICKET_VERSION      1
+
+
+
+
+#define QUIC_DEFAULT_VERSION_NEGOTIATION_EXT_ENABLED    FALSE
+
+
+
+
+
+
+#define CXPLAT_AEAD_INTEGRITY_LIMIT               11863283
+
+
+
+
+#define QUIC_MAX_CONN_CLOSE_REASON_LENGTH           512
+
+
+
+
+#define QUIC_DPLPMTUD_MAX_PROBES                    3
+
+
+
+
+#define QUIC_DPLPMTUD_RAISE_TIMER_TIMEOUT           S_TO_US(600)
+
+
+
+
+#define QUIC_DPLPMTUD_INCREMENT                     80
+
+
+
+
+#define QUIC_CONGESTION_CONTROL_ALGORITHM_DEFAULT   QUIC_CONGESTION_CONTROL_ALGORITHM_CUBIC
+
+
+
+
+#define QUIC_DEFAULT_DEST_CID_UPDATE_IDLE_TIMEOUT_MS 20000
+
+
+
+
+#define QUIC_DEFAULT_GREASE_QUIC_BIT_ENABLED         FALSE
+
+
+
+
+#define QUIC_DEFAULT_ECN_ENABLED                     FALSE
+
+
+
+
+#define QUIC_DEFAULT_HYSTART_ENABLED                FALSE
+
+
+
+
+#define QUIC_DEFAULT_ENCRYPTION_OFFLOAD_ALLOWED      FALSE
+
+
+
+
+#define QUIC_DEFAULT_RELIABLE_RESET_ENABLED          FALSE
+
+
+
+
+#define QUIC_DEFAULT_XDP_ENABLED                     FALSE
+
+
+
+
+#define QUIC_DEFAULT_QTIP_ENABLED                    FALSE
+
+
+
+
+#define QUIC_DEFAULT_ONE_WAY_DELAY_ENABLED           FALSE
+
+
+
+
+#define QUIC_DEFAULT_NET_STATS_EVENT_ENABLED         FALSE
+
+
+
+
+#define QUIC_DEFAULT_STREAM_MULTI_RECEIVE_ENABLED    FALSE
+
+
+
+
+#define QUIC_HYSTART_DEFAULT_N_SAMPLING             8
+
+
+
+
+#define QUIC_HYSTART_DEFAULT_MIN_ETA                4000
+
+
+
+
+#define QUIC_HYSTART_DEFAULT_MAX_ETA                16000
+
+
+
+
+
+#define QUIC_CONSERVATIVE_SLOW_START_DEFAULT_ROUNDS 5
+
+
+
+
+#define QUIC_CONSERVATIVE_SLOW_START_DEFAULT_GROWTH_DIVISOR 4
+
+#define QUIC_TP_FLAG_INITIAL_MAX_DATA                       0x00000001
+#define QUIC_TP_FLAG_INITIAL_MAX_STRM_DATA_BIDI_LOCAL       0x00000002
+#define QUIC_TP_FLAG_INITIAL_MAX_STRM_DATA_BIDI_REMOTE      0x00000004
+#define QUIC_TP_FLAG_INITIAL_MAX_STRM_DATA_UNI              0x00000008
+#define QUIC_TP_FLAG_INITIAL_MAX_STRMS_BIDI                 0x00000010
+#define QUIC_TP_FLAG_INITIAL_MAX_STRMS_UNI                  0x00000020
+#define QUIC_TP_FLAG_MAX_UDP_PAYLOAD_SIZE                   0x00000040
+#define QUIC_TP_FLAG_ACK_DELAY_EXPONENT                     0x00000080
+#define QUIC_TP_FLAG_STATELESS_RESET_TOKEN                  0x00000100
+#define QUIC_TP_FLAG_PREFERRED_ADDRESS                      0x00000200
+#define QUIC_TP_FLAG_DISABLE_ACTIVE_MIGRATION               0x00000400
+#define QUIC_TP_FLAG_IDLE_TIMEOUT                           0x00000800
+#define QUIC_TP_FLAG_MAX_ACK_DELAY                          0x00001000
+#define QUIC_TP_FLAG_ORIGINAL_DESTINATION_CONNECTION_ID     0x00002000
+#define QUIC_TP_FLAG_ACTIVE_CONNECTION_ID_LIMIT             0x00004000
+#define QUIC_TP_FLAG_MAX_DATAGRAM_FRAME_SIZE                0x00008000
+#define QUIC_TP_FLAG_INITIAL_SOURCE_CONNECTION_ID           0x00010000
+#define QUIC_TP_FLAG_RETRY_SOURCE_CONNECTION_ID             0x00020000
+#define QUIC_TP_FLAG_DISABLE_1RTT_ENCRYPTION                0x00040000
+#define QUIC_TP_FLAG_VERSION_NEGOTIATION                    0x00080000
+#define QUIC_TP_FLAG_MIN_ACK_DELAY                          0x00100000
+#define QUIC_TP_FLAG_CIBIR_ENCODING                         0x00200000
+#define QUIC_TP_FLAG_GREASE_QUIC_BIT                        0x00400000
+#define QUIC_TP_FLAG_RELIABLE_RESET_ENABLED                 0x00800000
+#define QUIC_TP_FLAG_TIMESTAMP_RECV_ENABLED                 0x01000000
+#define QUIC_TP_FLAG_TIMESTAMP_SEND_ENABLED                 0x02000000
+#define QUIC_TP_FLAG_TIMESTAMP_SHIFT                        24
+
+#define QUIC_TP_MAX_PACKET_SIZE_DEFAULT                     65527
+#define QUIC_TP_MAX_UDP_PAYLOAD_SIZE_MIN                    1200
+#define QUIC_TP_MAX_UDP_PAYLOAD_SIZE_MAX                    65527
+
+#define QUIC_TP_ACK_DELAY_EXPONENT_DEFAULT                  3
+#define QUIC_TP_ACK_DELAY_EXPONENT_MAX                      20
+
+#define QUIC_TP_MAX_ACK_DELAY_DEFAULT                       25
+#define QUIC_TP_MAX_ACK_DELAY_MAX                           ((1 << 14) - 1)
+#define QUIC_TP_MIN_ACK_DELAY_MAX                           ((1 << 24) - 1)
+
+#define QUIC_TP_ACTIVE_CONNECTION_ID_LIMIT_DEFAULT          2
+#define QUIC_TP_ACTIVE_CONNECTION_ID_LIMIT_MIN              2
+
+
+
+
+
+
+#define QUIC_TP_MAX_STREAMS_MAX                             ((1ULL << 60) - 1)
+
+#define QUIC_SETTING_APP_KEY                        "Apps\\"
+
+#define QUIC_SETTING_MAX_PARTITION_COUNT            "MaxPartitionCount"
+#define QUIC_SETTING_RETRY_MEMORY_FRACTION          "RetryMemoryFraction"
+#define QUIC_SETTING_LOAD_BALANCING_MODE            "LoadBalancingMode"
+#define QUIC_SETTING_FIXED_SERVER_ID                "FixedServerID"
+#define QUIC_SETTING_MAX_WORKER_QUEUE_DELAY         "MaxWorkerQueueDelayMs"
+#define QUIC_SETTING_MAX_STATELESS_OPERATIONS       "MaxStatelessOperations"
+#define QUIC_SETTING_MAX_BINDING_STATELESS_OPERATIONS "MaxBindingStatelessOperations"
+#define QUIC_SETTING_STATELESS_OPERATION_EXPIRATION "StatelessOperationExpirationMs"
+#define QUIC_SETTING_MAX_OPERATIONS_PER_DRAIN       "MaxOperationsPerDrain"
+
+#define QUIC_SETTING_SEND_BUFFERING_DEFAULT         "SendBufferingDefault"
+#define QUIC_SETTING_SEND_PACING_DEFAULT            "SendPacingDefault"
+#define QUIC_SETTING_MIGRATION_ENABLED              "MigrationEnabled"
+#define QUIC_SETTING_DATAGRAM_RECEIVE_ENABLED       "DatagramReceiveEnabled"
+#define QUIC_SETTING_GREASE_QUIC_BIT_ENABLED        "GreaseQuicBitEnabled"
+#define QUIC_SETTING_ECN_ENABLED                    "EcnEnabled"
+#define QUIC_SETTING_HYSTART_ENABLED                "HyStartEnabled"
+#define QUIC_SETTING_ENCRYPTION_OFFLOAD_ALLOWED     "EncryptionOffloadAllowed"
+#define QUIC_SETTING_RELIABLE_RESET_ENABLED         "ReliableResetEnabled"
+#define QUIC_SETTING_XDP_ENABLED                    "XdpEnabled"
+#define QUIC_SETTING_QTIP_ENABLED                   "QTIPEnabled"
+#define QUIC_SETTING_ONE_WAY_DELAY_ENABLED          "OneWayDelayEnabled"
+#define QUIC_SETTING_NET_STATS_EVENT_ENABLED        "NetStatsEventEnabled"
+#define QUIC_SETTING_STREAM_MULTI_RECEIVE_ENABLED   "StreamMultiReceiveEnabled"
+
+#define QUIC_SETTING_INITIAL_WINDOW_PACKETS         "InitialWindowPackets"
+#define QUIC_SETTING_SEND_IDLE_TIMEOUT_MS           "SendIdleTimeoutMs"
+#define QUIC_SETTING_DEST_CID_UPDATE_IDLE_TIMEOUT_MS "DestCidUpdateIdleTimeoutMs"
+
+#define QUIC_SETTING_INITIAL_RTT                    "InitialRttMs"
+#define QUIC_SETTING_MAX_ACK_DELAY                  "MaxAckDelayMs"
+#define QUIC_SETTING_DISCONNECT_TIMEOUT             "DisconnectTimeoutMs"
+#define QUIC_SETTING_KEEP_ALIVE_INTERVAL            "KeepAliveIntervalMs"
+#define QUIC_SETTING_IDLE_TIMEOUT                   "IdleTimeoutMs"
+#define QUIC_SETTING_HANDSHAKE_IDLE_TIMEOUT         "HandshakeIdleTimeoutMs"
+
+#define QUIC_SETTING_MAX_TLS_CLIENT_SEND_BUFFER     "TlsClientMaxSendBuffer"
+#define QUIC_SETTING_MAX_TLS_SERVER_SEND_BUFFER     "TlsServerMaxSendBuffer"
+#define QUIC_SETTING_STREAM_FC_WINDOW_SIZE          "StreamRecvWindowDefault"
+#define QUIC_SETTING_STREAM_FC_BIDI_LOCAL_WINDOW_SIZE "StreamRecvWindowBidiLocalDefault"
+#define QUIC_SETTING_STREAM_FC_BIDI_REMOTE_WINDOW_SIZE "StreamRecvWindowBidiRemoteDefault"
+#define QUIC_SETTING_STREAM_FC_UNIDI_WINDOW_SIZE    "StreamRecvWindowUnidiDefault"
+#define QUIC_SETTING_STREAM_RECV_BUFFER_SIZE        "StreamRecvBufferDefault"
+#define QUIC_SETTING_CONN_FLOW_CONTROL_WINDOW       "ConnFlowControlWindow"
+
+#define QUIC_SETTING_MAX_BYTES_PER_KEY_PHASE        "MaxBytesPerKey"
+
+#define QUIC_SETTING_SERVER_RESUMPTION_LEVEL        "ResumptionLevel"
+
+#define QUIC_SETTING_VERSION_NEGOTIATION_EXT_ENABLE "VersionNegotiationExtEnabled"
+
+#define QUIC_SETTING_ACCEPTABLE_VERSIONS            "AcceptableVersions"
+#define QUIC_SETTING_OFFERED_VERSIONS               "OfferedVersions"
+#define QUIC_SETTING_FULLY_DEPLOYED_VERSIONS        "FullyDeployedVersions"
+
+#define QUIC_SETTING_MINIMUM_MTU                    "MinimumMtu"
+#define QUIC_SETTING_MAXIMUM_MTU                    "MaximumMtu"
+#define QUIC_SETTING_MTU_SEARCH_COMPLETE_TIMEOUT    "MtuDiscoverySearchCompleteTimeoutUs"
+#define QUIC_SETTING_MTU_MISSING_PROBE_COUNT        "MtuDiscoveryMissingProbeCount"
+
+#define QUIC_SETTING_CONGESTION_CONTROL_ALGORITHM   "CongestionControlAlgorithm"
+
+#define QUIC_SETTING_RETRY_KEY_ALGORITHM            "RetryKeyAlgorithm"
+#define QUIC_SETTING_RETRY_KEY_SECRET               "RetrySecret"
+#define QUIC_SETTING_RETRY_KEY_ROTATION_MS          "RetryKeyRotationMs"
