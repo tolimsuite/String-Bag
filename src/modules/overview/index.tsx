@@ -1,103 +1,62 @@
-import { useTranslation } from '@/locales';
-import {
-  ApiOutlined,
-  AppstoreOutlined,
-  CodeOutlined,
-  DeploymentUnitOutlined,
-  ThunderboltOutlined,
-} from '@ant-design/icons';
-import { PageContainer } from '@ant-design/pro-components';
-import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
 import type { ReactElement } from 'react';
 
-import { ModuleGrid } from './components/module-grid';
-import { RuntimePanel } from './components/runtime-panel';
-import { useRuntimeInfo } from './hooks/use-runtime-info';
-import { BACKEND_MODULES, STACKS, TOTAL_COMMANDS } from './model';
+import { ActivityCard } from './components/activity-card';
+import { ConfigCard } from './components/config-card';
+import { LocalIpCard } from './components/local-ip-card';
+import { MemoryCard } from './components/memory-card';
+import { PolicyCard } from './components/policy-card';
+import { ServiceStatusCard } from './components/service-status-card';
+import { StatusCard } from './components/status-card';
+import { TrafficCard } from './components/traffic-card';
+import { useCongestionDemo } from './hooks/use-congestion-demo';
+import { useOverview } from './hooks/use-overview';
+import { useServiceHealth } from './hooks/use-service-health';
+import { useTuningSummary } from './hooks/use-tuning-summary';
 import useStyles from './style';
 
-export default function HomePage(): ReactElement {
-  const t = useTranslation();
+export default function OverviewPage(): ReactElement {
   const { styles } = useStyles();
-  const { state, refresh } = useRuntimeInfo();
+  const { snapshot, connected, toggling, toggleAcceleration, upload, download } = useOverview();
+  const services = useServiceHealth();
+  const { summary, loading: tuningLoading, reload: reloadTuning } = useTuningSummary();
+  const congestion = useCongestionDemo();
+  const trafficAvailable = snapshot?.traffic != null;
 
   return (
-    <PageContainer
-      title={t('pages.home.title')}
-      subTitle={t('pages.home.subTitle')}
-      extra={<Tag color="processing">{t('pages.home.badge')}</Tag>}
-    >
-      <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}>
-          <Card variant="borderless">
-            <Statistic
-              title={t('pages.home.stats.commands')}
-              value={TOTAL_COMMANDS}
-              prefix={<ApiOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card variant="borderless">
-            <Statistic
-              title={t('pages.home.stats.modules')}
-              value={BACKEND_MODULES.length}
-              prefix={<AppstoreOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card variant="borderless">
-            <Statistic
-              title={t('pages.home.stats.languages')}
-              value={3}
-              suffix={t('pages.home.stats.languages.suffix')}
-              prefix={<CodeOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card variant="borderless">
-            <Statistic
-              title={t('pages.home.stats.vendors')}
-              value={3}
-              suffix={t('pages.home.stats.vendors.suffix')}
-              prefix={<DeploymentUnitOutlined />}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      <Row gutter={[16, 16]} className={styles.section}>
-        <Col xs={24} lg={15}>
-          <RuntimePanel state={state} onRefresh={() => void refresh()} />
-        </Col>
-        <Col xs={24} lg={9}>
-          <Card
-            title={
-              <Space>
-                <ThunderboltOutlined />
-                {t('pages.home.stack.title')}
-              </Space>
-            }
-          >
-            <Space size={[8, 8]} wrap>
-              {STACKS.map((stack) => (
-                <Tag key={stack} color="geekblue">
-                  {stack}
-                </Tag>
-              ))}
-            </Space>
-            <Typography.Paragraph type="secondary" className={styles.stackDesc}>
-              {t('pages.home.stack.description')}
-            </Typography.Paragraph>
-          </Card>
-        </Col>
-      </Row>
-
-      <div className={styles.section}>
-        <ModuleGrid />
+    <div className={styles.page}>
+      <div className={styles.rowTop}>
+        <StatusCard
+          snapshot={snapshot}
+          connected={connected}
+          toggling={toggling}
+          onToggleAcceleration={toggleAcceleration}
+        />
+        <TrafficCard direction="up" series={upload} available={trafficAvailable} />
+        <TrafficCard direction="down" series={download} available={trafficAvailable} />
       </div>
-    </PageContainer>
+
+      <div className={styles.rowMiddle}>
+        <LocalIpCard ip={snapshot?.local_ip ?? null} />
+        <ConfigCard
+          platform={snapshot?.platform ?? null}
+          summary={summary}
+          loading={tuningLoading}
+          onReload={() => void reloadTuning()}
+        />
+        <ServiceStatusCard services={services} />
+        <MemoryCard memory={snapshot?.memory ?? null} />
+      </div>
+
+      <div className={styles.rowBottom}>
+        <ActivityCard
+          pool={snapshot?.pool ?? null}
+          requestsTotal={snapshot?.requests_total ?? 0}
+          dnsQueriesTotal={snapshot?.dns_queries_total ?? 0}
+          recentRequests={snapshot?.recent_requests ?? []}
+          recentDnsQueries={snapshot?.recent_dns_queries ?? []}
+        />
+        <PolicyCard demos={congestion} />
+      </div>
+    </div>
   );
 }

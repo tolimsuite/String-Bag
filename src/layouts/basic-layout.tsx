@@ -31,7 +31,7 @@ export default function BasicLayout(): ReactElement {
       menu={{ locale: false }}
       footerRender={false}
       actionsRender={() => [<LocaleSwitch key="locale" />]}
-      onMenuHeaderClick={() => history.push('/home')}
+      onMenuHeaderClick={() => history.push('/overview')}
       menuItemRender={(item, dom) => (
         <a
           href={item.path}

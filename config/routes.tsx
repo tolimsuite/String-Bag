@@ -1,4 +1,10 @@
-import { HomeOutlined } from '@ant-design/icons';
+import {
+  BarChartOutlined,
+  DashboardOutlined,
+  SendOutlined,
+  SettingOutlined,
+  ToolOutlined,
+} from '@ant-design/icons';
 import React from 'react';
 import type { ReactNode } from 'react';
 
@@ -17,14 +23,38 @@ const routes: AppRoute[] = [
     path: '/',
     component: '@/layouts/basic-layout',
     routes: [
-      { path: '/', redirect: '/home' },
+      { path: '/', redirect: '/overview' },
       {
-        path: '/home',
-        name: 'menu.home',
-        icon: <HomeOutlined />,
-        component: '@/modules/home',
+        path: '/overview',
+        name: 'menu.overview',
+        icon: <DashboardOutlined />,
+        component: '@/modules/overview',
       },
-      { path: '*', redirect: '/home' },
+      {
+        path: '/config',
+        name: 'menu.config',
+        icon: <SettingOutlined />,
+        component: '@/modules/config',
+      },
+      {
+        path: '/requests',
+        name: 'menu.requests',
+        icon: <SendOutlined />,
+        component: '@/modules/requests',
+      },
+      {
+        path: '/traffic',
+        name: 'menu.traffic',
+        icon: <BarChartOutlined />,
+        component: '@/modules/traffic',
+      },
+      {
+        path: '/tools',
+        name: 'menu.tools',
+        icon: <ToolOutlined />,
+        component: '@/modules/tools',
+      },
+      { path: '*', redirect: '/overview' },
     ],
   },
 ];

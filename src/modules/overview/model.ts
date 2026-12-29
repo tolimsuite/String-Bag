@@ -1,55 +1,190 @@
-import type { MessageKey } from '@/locales';
+import type { TrafficCounters } from '@/utils';
 
-export interface VendorVersions {
-  nest: string;
-  nest_kcp_impl: string;
-  nest_msquic_impl: string;
-  nest_netfast_impl: string;
-  trochilus: string;
-  brynet: string;
-  xtcp: string;
-  queen: string;
+export {
+  createTrafficSeries,
+  formatAlgorithmName,
+  formatBytes,
+  formatDuration,
+  formatLatency,
+  formatMegaBytes,
+  formatPlatform,
+  formatRate,
+  nextTrafficSeries,
+  splitRate,
+} from '@/utils';
+export type { TrafficCounters, TrafficSeries } from '@/utils';
+
+export interface MemoryInfo {
+  total_bytes: number;
+  app_bytes: number;
+  kernel_bytes: number;
 }
 
-export interface SystemInfo {
-  app_version: string;
+export interface PoolStats {
+  hits: number;
+  misses: number;
+  created: number;
+  evicted: number;
+  expired: number;
+  idle: number;
+  idle_hosts: number;
+}
+
+export interface RequestRecord {
+  id: number;
+  timestamp_ms: number;
+  method: string;
+  url: string;
+  host: string;
+  status: number | null;
+  bytes_sent: number;
+  bytes_received: number;
+  elapsed_ms: number;
+  from_cache: boolean;
+  coalesced: boolean;
+  reused_connection: boolean;
+  error: string | null;
+}
+
+export interface DnsRecord {
+  id: number;
+  timestamp_ms: number;
+  host: string;
+  addresses: string[];
+  elapsed_ms: number;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface OptimizationStats {
+  cycles: number;
+  healthy: boolean;
+  strategy: string | null;
+  rtt_ms: number | null;
+  bandwidth_bps: number;
+  pacing_rate_bps: number;
+  inflight_budget_bytes: number;
+  cycle_ms: number;
+  last_cycle_at_ms: number;
+  last_error: string | null;
+}
+
+export interface AccelerationInfo {
+  active: boolean;
+  uptime_secs: number;
+  profile: string | null;
+  applied: number;
+  unchanged: number;
+  unsupported: number;
+  failed: number;
+  optimization: OptimizationStats;
+}
+
+export interface ToggleAccelerationResult {
+  info: AccelerationInfo | null;
+  error: string | null;
+}
+
+export interface OverviewSnapshot {
+  uptime_secs: number;
+  hostname: string;
+  local_ip: string | null;
+  gateway: string | null;
   platform: string;
   platform_supported: boolean;
-  vendor: VendorVersions;
+  app_version: string;
+  memory: MemoryInfo;
+  traffic: TrafficCounters | null;
+  pool: PoolStats;
+  acceleration: AccelerationInfo;
+  requests_total: number;
+  dns_queries_total: number;
+  recent_requests: RequestRecord[];
+  recent_dns_queries: DnsRecord[];
 }
 
-export type RuntimeState =
-  | { status: 'loading' }
-  | { status: 'ready'; info: SystemInfo }
-  | { status: 'unavailable'; message: string };
+export interface Tunable {
+  key: string;
+  value: string | null;
+  description: string;
+  kind: string;
+  requires_root: boolean;
+  supported: boolean;
+}
 
-export interface BackendModuleItem {
+export interface TuningProfile {
   name: string;
-  count: number;
-  descKey: MessageKey;
+  description: string;
+  settings: { key: string; value: string }[];
 }
 
-export const STACKS = [
-  'Umi Max 4',
-  'Ant Design 6',
-  'Pro Components 3',
-  'React 19',
-  'TypeScript',
-  'Tauri 2',
-  'Bun',
-];
+export interface TuningSummary {
+  supported: number;
+  total: number;
+  profiles: number;
+}
 
-export const BACKEND_MODULES: BackendModuleItem[] = [
-  { name: 'system', count: 1, descKey: 'pages.home.modules.system.desc' },
-  { name: 'vendor', count: 12, descKey: 'pages.home.modules.vendor.desc' },
-  { name: 'tuning', count: 7, descKey: 'pages.home.modules.tuning.desc' },
-  { name: 'diagnostics', count: 5, descKey: 'pages.home.modules.diagnostics.desc' },
-  { name: 'algorithm', count: 8, descKey: 'pages.home.modules.algorithm.desc' },
-  { name: 'qos', count: 5, descKey: 'pages.home.modules.qos.desc' },
-  { name: 'data', count: 4, descKey: 'pages.home.modules.data.desc' },
-  { name: 'network', count: 14, descKey: 'pages.home.modules.network.desc' },
-  { name: 'kcp', count: 1, descKey: 'pages.home.modules.kcp.desc' },
-  { name: 'transport', count: 1, descKey: 'pages.home.modules.transport.desc' },
-];
+export interface NestExtendedReport {
+  msquic_impl: string;
+  netfast_impl: string;
+  toeplitz_hash: number;
+  netfast_hash: number;
+  msquic_self_test_ok: boolean;
+  netfast_self_test_ok: boolean;
+}
 
-export const TOTAL_COMMANDS = BACKEND_MODULES.reduce((total, item) => total + item.count, 0);
+export interface TrochilusXtcpReport {
+  xtcp_version: string;
+  self_test_ok: boolean;
+}
+
+export interface QueenExtendedReport {
+  kcp_io_fast_nodelay: boolean;
+  kcp2_std_mtu: number;
+  embassy_mtu: number;
+  conv_next: number;
+  tquic_ranges_ok: boolean;
+  tquic_window_ok: boolean;
+  tquic_timer_ok: boolean;
+  quiche_ranges_ok: boolean;
+  quiche_flow_ok: boolean;
+  quiche_minmax_ok: boolean;
+  quiche_buffers_ok: boolean;
+  quiche_rand_ok: boolean;
+}
+
+export interface CongestionDemo {
+  kind: string;
+  initial_window: number;
+  window_after_ack: number;
+  state_after_ack: string;
+  pacing_rate_bps: number | null;
+  window_after_loss: number;
+  state_after_loss: string;
+}
+
+export interface ServiceHealth {
+  key: 'nest' | 'trochilus' | 'queen';
+  name: string;
+  language: string;
+  ok: boolean | null;
+  latency_ms: number | null;
+}
+
+export type RequestRoute = 'error' | 'cache' | 'coalesced' | 'reused' | 'new';
+
+export function requestRoute(record: RequestRecord): RequestRoute {
+  if (record.error || record.status === null) {
+    return 'error';
+  }
+  if (record.from_cache) {
+    return 'cache';
+  }
+  if (record.coalesced) {
+    return 'coalesced';
+  }
+  if (record.reused_connection) {
+    return 'reused';
+  }
+  return 'new';
+}
