@@ -10,9 +10,11 @@ These rules apply when changing frontend UI code, components, styles, motion, ch
 
 ## Source Layout
 
-- Pages and feature modules live under `src/pages/`; shared service wrappers live under `src/services/`.
-- Keep feature modules grouped by feature; do not create catch-all `util`, `common`, or `misc` modules.
-- Backend communication goes through typed wrappers in `src/services/` that call Tauri `invoke` actions.
+- Feature modules live under `src/modules/<feature>/` with `index.tsx`, `components/`, `hooks/`, `model.ts`, `requests.ts`, and `style.ts` as described in `AGENTS.md`.
+- Layout files live under `src/layouts/` (`basic-layout.tsx`, `menu.ts`, `style.ts`); app-wide shared code lives under `src/components/`, `src/constant/`, `src/locales/`, `src/styles/`, and `src/utils/`.
+- Root files are `src/app.tsx`, `src/loading.tsx`, `src/requests.ts`, `src/system-config.ts`, and `src/typings.d.ts`.
+- Routes live in `config/routes.tsx`; Umi Max configuration lives in `config/config.ts`.
+- Backend communication goes through `src/requests.ts`, which wraps Tauri `invoke` actions.
 
 ## Styling and Theme
 
@@ -23,7 +25,7 @@ These rules apply when changing frontend UI code, components, styles, motion, ch
 ## Copy and Localization
 
 - Keep user-visible copy consistent with the project's existing language and terminology.
-- Do not import BrainID-specific packages such as `@brainid/site-ui` or `@brainid/site-i18n`; use local components and resources.
+- Use local components, locales, and style resources; do not add an external design system package.
 
 ## Accessibility
 

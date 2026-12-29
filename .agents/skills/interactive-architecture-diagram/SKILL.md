@@ -11,7 +11,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 
 # ContextWeave Skill
 
-> **本项目适配：** `scripts/...` 和 `references/...` 相对本 skill 目录（`.agents/skills/interactive-architecture-diagram/`）解析；执行时保持工作区为当前目录，用脚本的绝对路径调用（见 `references/authoring.md`）。仓库的 `AGENTS.md` 和 `.agents/rules/`（尤其 `security.md`）优先：只发送完成任务所必需的内容，不得外发密钥、凭据、个人数据或未授权源码片段，并遵守文中的外部数据传输授权要求。`OUTDATED_SKILL` 时不得未经用户确认自动改写仓库里的 skill 文件；先说明所需版本与影响并取得同意。生成产物放 `docs/diagrams/`，临时请求文件放 `.cw_skill/requests/`（已加入 `.gitignore`，不得提交）。
+> **本项目适配：** `scripts/...` 和 `references/...` 相对本 skill 目录（`.agents/skills/interactive-architecture-diagram/`）解析；执行时保持工作区为当前目录，用脚本的绝对路径调用（见 `references/authoring.md`）。仓库的 `AGENTS.md` 和 `.agents/rules/`（尤其 `security.md`）优先：只发送完成任务所必需的内容，不得外发密钥、凭据、个人数据或未授权源码片段，并遵守文中的外部数据传输授权要求。`OUTDATED_SKILL` 时不得未经用户确认自动改写仓库里的 skill 文件；先说明所需版本与影响并取得同意。生成产物放到用户指定目录；临时请求文件不得提交到 Git。
 
 HTML 与 SVG 分别保存；未通过完整验收的可用预览也保留 HTML，页面中的未验收标记继续有效。
 
@@ -302,7 +302,7 @@ node scripts/generate_contextweave.cjs --input_file "<绝对路径>" --output_na
 
 ### 1. 报错如何处理？
 
-- **Skill 版本缺失或不兼容**：出现 `OUTDATED_SKILL` 时停止直接重试，读取 [异常恢复](references/error-recovery.md) 的“Skill 版本升级”流程。本仓库未经用户明确确认不得自动改写 skill 文件：先说明需要的版本与影响，确认后再更新并重试一次。
+- **Skill 版本缺失或不兼容**：出现 `OUTDATED_SKILL` 时停止直接重试，读取 [异常恢复](references/error-recovery.md) 的“Skill 版本升级”流程。未经用户明确确认不得自动改写 skill 文件：先说明需要的版本与影响，确认后再更新并重试一次。
 - **生成超时或等待过长**：遇到 `WAITING_FOR_EXPERT_PROCESSING` 或生成耗时较长时，说明系统正在处理复杂结构。主动调用 `recompile_contextweave.cjs` 轮询，同时简短告知用户仍在处理。
 - **解析错误或执行失败**：检查输入文本、绝对路径和请求长度。连续失败时可简化请求或引导重试。
 - **额度不足**：出现 `PAYMENT_REQUIRED` 或 `RATE_LIMIT_EXCEEDED` 时，按 [异常恢复](references/error-recovery.md) 的验证码流程处理，不要提前索要凭据。

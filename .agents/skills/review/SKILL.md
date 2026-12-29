@@ -64,8 +64,7 @@ Look for the originating spec, in this order:
    This repository has no issue-tracker integration; ask the user for the issue text or path
    rather than fetching external systems without consent.
 2. A path the user passed as an argument.
-3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature (note
-   `docs/` is git-ignored here).
+3. A spec file under `docs/`, `.agents/plans/`, or `.scratch/` matching the branch name or feature.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, skip the
    Spec axis and state "no spec available".
 
