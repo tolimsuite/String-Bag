@@ -1,0 +1,425 @@
+#include "ipv6_ext.h"
+
+#include <string.h>
+
+#include "base.h"
+#include "hash.h"
+#include "log.h"
+#include "route_arp_ndp.h"
+#include "skbuff.h"
+#include "stack.h"
+#include "worker.h"
+
+static inline hash *ipv6_frag_queue_table(void)
+{
+    return get_current_worker()->stack.ipq6_hash;
+}
+
+static ipq6_key ipv6_frag_make_key(uint32_t id, const uint8_t *src,
+                              const uint8_t *dst)
+{
+    ipq6_key key = { .id = id };
+    memcpy(key.src_ip, src, sizeof(key.src_ip));
+    memcpy(key.dst_ip, dst, sizeof(key.dst_ip));
+    return key;
+}
+
+static ipq6 *ipv6_frag_queue_create(const ipq6_key *key)
+{
+    ipq6 *q = calloc(1, sizeof(*q));
+    if (!q)
+        return NULL;
+
+    q->key = *key;
+    q->last_update_time = (uint32_t)get_current_time_ms();
+    if (!hash_add_node(ipv6_frag_queue_table(), &q->hash_node)) {
+        free(q);
+        return NULL;
+    }
+    return q;
+}
+
+static void ipv6_frag_piece_free(ipq6_frag *frag)
+{
+    PUT_REF(frag->skb);
+    free(frag);
+}
+
+static void ipv6_frag_queue_destroy(ipq6 *q)
+{
+    hash_del_node(ipv6_frag_queue_table(), &q->hash_node);
+    ipq6_frag *frag;
+    list_node *next;
+    FOR_EACH_LIST_SAFE_OFFSET(&q->frag_head, frag, next, ipq6_frag, node) {
+        remove_list_node(&frag->node);
+        ipv6_frag_piece_free(frag);
+    }
+    free(q);
+}
+
+static ipq6 *ipv6_frag_queue_find(const ipq6_key *key)
+{
+    hash_node *node = hash_find_node(ipv6_frag_queue_table(), key);
+    return node ? HASH_CONTAINER_OF(node, ipq6, hash_node) : NULL;
+}
+
+void ipq6_timer(task *tk)
+{
+    hash *h = ipv6_frag_queue_table();
+    uint32_t now = (uint32_t)get_current_time_ms();
+    for (uint32_t i = 0; i < h->size; i++) {
+        hash_node *node = h->buckets[i];
+        while (node) {
+            hash_node *next = node->next;
+            ipq6 *queue = HASH_CONTAINER_OF(node, ipq6, hash_node);
+            if (now - queue->last_update_time > IPQ6_TIMEOUT)
+                ipv6_frag_queue_destroy(queue);
+            node = next;
+        }
+    }
+    update_task_timer(tk, now + IPQ6_TIMER_INTERVAL);
+}
+
+static int ipv6_frag_compare_offset(list_node *a, list_node *b)
+{
+    ipq6_frag *fa = HASH_CONTAINER_OF(a, ipq6_frag, node);
+    ipq6_frag *fb = HASH_CONTAINER_OF(b, ipq6_frag, node);
+    if (fa->offset < fb->offset)
+        return -1;
+    return fa->offset > fb->offset;
+}
+
+static bool ipv6_extension_header_is_variable(uint8_t next_header)
+{
+    return next_header == IPV6_NEXTHDR_HOPOPT ||
+           next_header == IPV6_NEXTHDR_DSTOPTS ||
+           next_header == IPV6_NEXTHDR_ROUTING;
+}
+
+typedef struct ipv6_frag_info {
+    ipv6_frag_hdr header;
+    uint32_t offset;
+    uint32_t previous_nh_offset;
+} ipv6_frag_info;
+
+static bool ipv6_find_fragment_header(const skbuff *skb, ipv6_frag_info *info)
+{
+    if (unlikely(!skb->ipv6_hdr || skb_data_len(skb) < IPV6_HDR_LEN))
+        return false;
+
+    uint8_t next_header = skb->ipv6_hdr->next_hdr;
+    uint32_t offset = IPV6_HDR_LEN;
+    uint32_t previous_nh_offset = offsetof(ipv6_hdr, next_hdr);
+    uint32_t total_len = skb_data_len(skb);
+
+    for (uint32_t i = 0; i < 8; i++) {
+        if (next_header == IPV6_NEXTHDR_FRAG) {
+            ipv6_frag_hdr header;
+            if (unlikely(!skb_copy_bits(skb, offset, &header, sizeof(header))))
+                return false;
+            if (info) {
+                info->header = header;
+                info->offset = offset;
+                info->previous_nh_offset = previous_nh_offset;
+            }
+            return true;
+        }
+
+        if (!ipv6_extension_header_is_variable(next_header))
+            return false;
+
+        uint8_t ext[2];
+        if (unlikely(!skb_copy_bits(skb, offset, ext, sizeof(ext))))
+            return false;
+        uint32_t header_len = (uint32_t)(ext[1] + 1u) * 8u;
+        if (unlikely(header_len > total_len - offset))
+            return false;
+        next_header = ext[0];
+        previous_nh_offset = offset;
+        offset += header_len;
+    }
+    return false;
+}
+
+bool ipv6_has_frag(const skbuff *skb)
+{
+    return ipv6_find_fragment_header(skb, NULL);
+}
+
+skbuff *ipv6_defrag(skbuff *skb)
+{
+    ipv6_hdr *ip6 = skb->ipv6_hdr;
+    ipv6_frag_info info;
+    if (!ipv6_find_fragment_header(skb, &info))
+        return NULL;
+
+    uint16_t frag_off_host = ntohs(info.header.frag_off);
+    if ((frag_off_host & 0x0006u) != 0 || info.header.reserved != 0)
+        return NULL;
+    uint16_t offset8 = (frag_off_host & IPV6_FRAG_OFFSET_MASK) >> 3;
+    bool mf = (frag_off_host & IPV6_FRAG_MF_MASK) != 0;
+
+    if (offset8 == 0 && !mf)
+        return skb;
+
+    uint32_t frag_hdr_end = info.offset + sizeof(info.header);
+    uint32_t frag_payload_len = skb_data_len(skb) - frag_hdr_end;
+
+    uint32_t frag_offset_bytes = (uint32_t)offset8 * 8u;
+    if (unlikely(frag_payload_len == 0 ||
+        frag_offset_bytes > UINT16_MAX ||
+        frag_payload_len > (uint32_t)UINT16_MAX - frag_offset_bytes)) {
+        DEBUG_LOG("Invalid IPv6 fragment range offset=%u len=%u",
+                 frag_offset_bytes, frag_payload_len);
+        return NULL;
+    }
+
+    if (unlikely(mf && (frag_payload_len & 7u)))
+        return NULL;
+
+    ipq6_frag *frag = calloc(1, sizeof(*frag));
+    if (!frag)
+        return NULL;
+    frag->skb = skb;
+    frag->offset = offset8;
+    frag->len = frag_payload_len;
+    INC_REF(skb);
+
+    ipq6_key key = ipv6_frag_make_key(info.header.id, ip6->saddr, ip6->daddr);
+    ipq6 *q = ipv6_frag_queue_find(&key);
+    if (!q) {
+        q = ipv6_frag_queue_create(&key);
+        if (!q) {
+            ipv6_frag_piece_free(frag);
+            WARN_LOG("Failed to create IPv6 reassembly queue");
+            return NULL;
+        }
+        q->unfrag_len = (uint16_t)info.offset;
+        q->previous_nh_offset = (uint16_t)info.previous_nh_offset;
+        q->next_header = info.header.next_hdr;
+    } else if (q->unfrag_len != info.offset ||
+               q->previous_nh_offset != info.previous_nh_offset ||
+               q->next_header != info.header.next_hdr) {
+        ipv6_frag_piece_free(frag);
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+    q->last_update_time = (uint32_t)get_current_time_ms();
+
+    uint32_t frag_end = frag_offset_bytes + frag_payload_len;
+    bool inconsistent_end = q->flag.last_recved && frag_end > q->total_len;
+    ipq6_frag *existing;
+    FOR_EACH_LIST_OFFSET(&q->frag_head, existing, ipq6_frag, node) {
+        uint32_t existing_start = existing->offset * 8u;
+        uint32_t existing_end = existing_start + existing->len;
+        if (!mf && existing_end > frag_end)
+            inconsistent_end = true;
+        if (frag_offset_bytes < existing_end && existing_start < frag_end) {
+            ipv6_frag_piece_free(frag);
+            DEBUG_LOG("Overlapping IPv6 fragment offset=%u len=%u",
+                     frag_offset_bytes, frag_payload_len);
+            return NULL;
+        }
+    }
+
+    if (inconsistent_end ||
+        (!mf && q->flag.last_recved && q->total_len != frag_end)) {
+        ipv6_frag_piece_free(frag);
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+
+    if (add_list_node_compare(&q->frag_head, &frag->node, ipv6_frag_compare_offset) < 0) {
+        ipv6_frag_piece_free(frag);
+        return NULL;
+    }
+
+    if (!mf) {
+        q->flag.last_recved = 1;
+        q->total_len = (uint32_t)(offset8 * 8u) + frag_payload_len;
+    }
+    if (offset8 == 0)
+        q->flag.first_recved = 1;
+
+    q->received_len += frag_payload_len;
+
+    if (unlikely(!(q->flag.first_recved && q->flag.last_recved &&
+          q->received_len >= q->total_len))) {
+        return NULL;
+    }
+
+    if (unlikely(q->received_len != q->total_len)) {
+        DEBUG_LOG("IPv6 received_len %u != total_len %u", q->received_len, q->total_len);
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+
+    skbuff *reassembled = NULL;
+    uint32_t expect_byte = 0;
+    uint32_t unfrag_len = q->unfrag_len;
+    uint32_t strip_all = unfrag_len + sizeof(info.header);
+    uint8_t unfrag[IPV6_HDR_LEN + 255u * 8u];
+    ipq6_frag *first_frag = q->frag_head.next
+        ? (ipq6_frag *)((uint8_t *)q->frag_head.next - offsetof(ipq6_frag, node))
+        : NULL;
+    if (unlikely(!first_frag || unfrag_len > sizeof(unfrag) ||
+        !skb_copy_bits(first_frag->skb, 0,
+                       unfrag, unfrag_len))) {
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+
+    uint8_t next_header = q->next_header;
+    uint32_t previous_nh_offset = q->previous_nh_offset;
+
+    ipq6_frag *f;
+    list_node *tmp;
+    FOR_EACH_LIST_SAFE_OFFSET(&q->frag_head, f, tmp, ipq6_frag, node) {
+        remove_list_node(&f->node);
+
+        if (unlikely(f->offset * 8u != expect_byte)) {
+            DEBUG_LOG("IPv6 fragment hole: expected byte %u, got %u",
+                     expect_byte, f->offset * 8u);
+            PUT_REF(f->skb);
+            free(f);
+            PUT_REF(reassembled);
+            ipv6_frag_queue_destroy(q);
+            return NULL;
+        }
+
+        if (!skb_consume(f->skb, strip_all, false)) {
+            PUT_REF(f->skb);
+            free(f);
+            PUT_REF(reassembled);
+            ipv6_frag_queue_destroy(q);
+            return NULL;
+        }
+        if (!reassembled) {
+            reassembled = f->skb;
+        } else {
+            if (!skb_append_skb(reassembled, f->skb)) {
+                PUT_REF(f->skb);
+                free(f);
+                PUT_REF(reassembled);
+                ipv6_frag_queue_destroy(q);
+                return NULL;
+            }
+        }
+
+        expect_byte += f->len;
+        free(f);
+    }
+
+    if (!reassembled) {
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+
+    uint32_t payload_len = unfrag_len - IPV6_HDR_LEN + expect_byte;
+    if (payload_len > UINT16_MAX) {
+        PUT_REF(reassembled);
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+
+    uint8_t *unfrag_header = skb_data_push(
+        reassembled, unfrag_len, unfrag_len);
+    if (!unfrag_header) {
+        PUT_REF(reassembled);
+        ipv6_frag_queue_destroy(q);
+        return NULL;
+    }
+    memcpy(unfrag_header, unfrag, unfrag_len);
+
+    ipv6_hdr *new_ip6 = (ipv6_hdr*)unfrag_header;
+    reassembled->ipv6_hdr = new_ip6;
+    *((uint8_t*)new_ip6 + previous_nh_offset) = next_header;
+    new_ip6->payload_len = htons((uint16_t)payload_len);
+    reassembled->protocol = next_header;
+
+    reassembled->flag.is_defrag = 1;
+
+    ipv6_frag_queue_destroy(q);
+    return reassembled;
+}
+
+static bool ipv6_push_fragment_headers(skbuff *skb, const uint8_t fixed_header[],
+                              uint8_t next_header, uint32_t id,
+                              uint16_t offset8, bool more,
+                              uint32_t payload_len)
+{
+    uint8_t *headers = skb_data_push(
+        skb, IPV6_HDR_LEN + sizeof(ipv6_frag_hdr),
+        IPV6_HDR_LEN + sizeof(ipv6_frag_hdr));
+    if (!headers)
+        return false;
+
+    ipv6_hdr *ip6 = (ipv6_hdr*)headers;
+    memcpy(ip6, fixed_header, IPV6_HDR_LEN);
+
+    ipv6_frag_hdr *frag = (ipv6_frag_hdr*)(ip6 + 1);
+    frag->next_hdr = next_header;
+    frag->reserved = 0;
+    frag->id = id;
+    ipv6_frag_set(frag, offset8, more);
+
+    ip6->next_hdr = IPV6_NEXTHDR_FRAG;
+    ip6->payload_len = htons((uint16_t)(sizeof(*frag) + payload_len));
+    skb->ipv6_hdr = ip6;
+    return true;
+}
+
+bool ipv6_frag(skbuff *skb)
+{
+    ipv6_hdr *ip6 = skb->ipv6_hdr;
+    uint32_t mtu = get_route_mtu(skb->route);
+    uint32_t tot_len = skb_data_len(skb);
+
+    if (mtu < 1280 || tot_len <= IPV6_HDR_LEN)
+        return false;
+    if (tot_len <= mtu)
+        return true;
+
+    uint32_t header_len = IPV6_HDR_LEN + sizeof(ipv6_frag_hdr);
+    uint32_t frag_payload = (mtu - header_len) & ~7u;
+
+    uint8_t fixed_header[IPV6_HDR_LEN];
+    memcpy(fixed_header, ip6, sizeof(fixed_header));
+    uint8_t orig_next_hdr = ip6->next_hdr;
+
+    if (!skb_consume(skb, IPV6_HDR_LEN, true))
+        return false;
+
+    if (!skb_frag(skb, frag_payload)) {
+        skb_free_frag_list(skb);
+        return false;
+    }
+
+    static _Atomic(uint32_t) next_frag_id = 1;
+    uint32_t id = htonl(atomic_fetch_add_explicit(
+        &next_frag_id, 1, memory_order_relaxed));
+    if (!ipv6_push_fragment_headers(skb, fixed_header, orig_next_hdr, id, 0, true,
+                           frag_payload)) {
+        skb_free_frag_list(skb);
+        return false;
+    }
+    uint32_t offset_bytes = frag_payload;
+    skbuff *frag;
+    FOR_EACH_LIST_OFFSET(&skb->frag_list, frag, skbuff, frag_list) {
+        uint32_t cur_payload = skb_data_len(frag);
+        if (!ipv6_push_fragment_headers(frag, fixed_header, orig_next_hdr, id,
+                               (uint16_t)(offset_bytes / 8u),
+                               frag->frag_list.next != NULL, cur_payload)) {
+            goto fail;
+        }
+        offset_bytes += cur_payload;
+    }
+
+    skb->l4_hdr = NULL;
+    skb->tx_checksum_offset = 0;
+    return true;
+
+fail:
+    skb_free_frag_list(skb);
+    return false;
+}

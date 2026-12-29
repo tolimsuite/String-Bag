@@ -1,0 +1,670 @@
+#include "udp.h"
+
+#include <errno.h>
+#include <fcntl.h>
+
+#include "base.h"
+#include "ether.h"
+#include "fd_entry.h"
+#include "icmp.h"
+#include "ip.h"
+#include "ipv6.h"
+#include "ipv6_ext.h"
+#include "log.h"
+#include "queue.h"
+#include "rss.h"
+#include "thread.h"
+#include "worker.h"
+
+static int udp_output(skbuff *skb)
+{
+    skbuff *output = skb;
+    uint32_t ip_header = skb->family == AF_INET6
+        ? IPV6_HDR_LEN : sizeof(ipv4_hdr);
+    uint32_t mtu = route_info_is_valid(skb->route, skb->route_generation)
+        ? get_route_mtu(skb->route) : 0;
+    if (mtu && skb_data_len(skb) + ip_header > mtu)
+        return -EMSGSIZE;
+    int ret = skb->family == AF_INET6
+        ? ipv6_output(output) : ipv4_output(output);
+    if (output != skb)
+        PUT_REF(output);
+    return ret;
+}
+
+static Socket *udp_lookup_recv_socket(uint32_t src_ip, uint16_t src_port,
+                                      uint32_t dst_ip, uint16_t dst_port, worker ** socket_worker) {
+    Socket *sock = search_socket_by_tuple(dst_ip, dst_port, src_ip, src_port, g_stack_maps->udp.tuple_hash4, socket_worker);
+    if (sock) return sock;
+
+    sock = search_socket_by_tuple(dst_ip, dst_port, 0, 0, g_stack_maps->udp.tuple_hash4, socket_worker);
+    if (sock) return sock;
+
+    return search_socket_by_tuple(INADDR_ANY, dst_port, 0, 0, g_stack_maps->udp.tuple_hash4, socket_worker);
+}
+
+static Socket *udp_lookup_recv_socket6(const uint8_t src_ip[16], uint16_t src_port,
+                                       const uint8_t dst_ip[16], uint16_t dst_port,
+                                       worker ** socket_worker)
+{
+    static const uint8_t zero[16];
+    Socket *sock = search_socket_by_tuple6(dst_ip, dst_port, src_ip, src_port,
+                                            g_stack_maps->udp.tuple_hash6,
+                                            socket_worker);
+    if (sock)
+        return sock;
+    sock = search_socket_by_tuple6(dst_ip, dst_port, zero, 0,
+                                   g_stack_maps->udp.tuple_hash6,
+                                   socket_worker);
+    if (sock)
+        return sock;
+    return search_socket_by_tuple6(zero, dst_port, zero, 0,
+                                   g_stack_maps->udp.tuple_hash6,
+                                   socket_worker);
+}
+
+static void udp_build_header(Socket *sock, skbuff *skb) {
+    udp_hdr *hdr = skb->udp_hdr;
+    skb->tx_checksum_offset = 0;
+    uint16_t udp_len = (uint16_t)skb_data_len(skb);
+    hdr->sport = sock->sport;
+    hdr->dport = sock->dport;
+    hdr->len = htons(udp_len);
+    hdr->check = 0;
+
+    uint32_t ip_len = udp_len + (sock->family == AF_INET6
+        ? IPV6_HDR_LEN : (uint32_t)sizeof(ipv4_hdr));
+    if (sock->route->if_info->hw_tx_checksum_enabled &&
+        ip_len <= get_route_mtu(sock->route)) {
+        hdr->check = sock->family == AF_INET6
+            ? skb_checksum_protocol6(NULL, udp_len, sock->sip6,
+                                     sock->dip6, IPPROTO_UDP)
+            : skb_checksum_protocol(NULL, udp_len, sock->sip,
+                                    sock->dip, IPPROTO_UDP);
+        skb->tx_checksum_offset = offsetof(udp_hdr, check);
+        return;
+    }
+
+    if (sock->family == AF_INET6)
+        hdr->check = skb_checksum_protocol6(skb, udp_len, sock->sip6,
+                                            sock->dip6, IPPROTO_UDP);
+    else
+        hdr->check = skb_checksum_protocol(skb, udp_len, sock->sip,
+                                           sock->dip, IPPROTO_UDP);
+    if (hdr->check == 0)
+        hdr->check = 0xffffu;
+}
+static int udp_queue_socket_skb(Socket *sock, skbuff *skb)
+{
+    uint32_t data_len = skb_data_len(skb);
+    if (data_len > SOCKET_USEABLE_RECV_BUFF_SIZE(sock))
+        return 0;
+    skb->sock = sock;
+    INC_REF(skb);
+    add_queue(&sock->recv_queue, &skb->queue_node);
+    sock->recv_buffer_len += data_len;
+    socket_notify_event(sock, notify_data_read);
+    return (int)data_len;
+}
+
+static int udp_receive_on_worker(skbuff *skb)
+{
+    udp_hdr *udp = skb->udp_hdr;
+    worker *socket_worker;
+    Socket *sock;
+    uint32_t rss = udp->sport;
+    if (skb->family == AF_INET6) {
+        sock = udp_lookup_recv_socket6(skb->ipv6_hdr->saddr, udp->sport,
+                                       skb->ipv6_hdr->daddr, udp->dport,
+                                       &socket_worker);
+        for (uint32_t i = 0; i < 16; ++i)
+            rss = rss * 33u + skb->ipv6_hdr->saddr[i];
+    } else {
+        ipv4_hdr *ip = skb->ipv4_hdr;
+        sock = udp_lookup_recv_socket(ip->saddr, udp->sport,
+                                      ip->daddr, udp->dport,
+                                      &socket_worker);
+        rss ^= ip->saddr;
+    }
+    if (!sock) {
+        DEBUG_LOG("No socket found for received UDP packet family=%d dport=%u",
+                  skb->family, ntohs(udp->dport));
+        if (skb->family == AF_INET)
+            (void)icmp_send_dest_unreach(skb, ICMP_PORT_UNREACH);
+        return 0;
+    }
+    if (socket_worker != get_current_worker()) {
+        worker_enqueue_skb(socket_worker, skb, udp_receive_on_worker);
+        return 0;
+    }
+    Socket *aim_sock = sock->tuple_node.next ? socket_select(sock, rss) : sock;
+    udp_queue_socket_skb(aim_sock, skb);
+    return 0;
+}
+
+int udp_recv(skbuff *skb) {
+    if (unlikely(skb_data0_len(skb) < sizeof(udp_hdr)))
+        return -1;
+
+    udp_hdr *udp=(udp_hdr*)skb_start(skb);
+    skb->udp_hdr = udp;
+    uint16_t udp_total_len = ntohs(udp->len);
+    if (unlikely(udp_total_len < sizeof(udp_hdr))) {
+        DEBUG_LOG("Invalid UDP length=%u", udp_total_len);
+        return -1;
+    }
+
+    uint32_t avail = skb_data_len(skb);
+    if (unlikely(udp_total_len > avail)) {
+        DEBUG_LOG("UDP length exceeds available data udp_len=%u avail=%u", udp_total_len, avail);
+        return -1;
+    }
+    if (skb->family == AF_INET6 && udp->check == 0)
+        return -1;
+    if ((skb->family == AF_INET6 || udp->check)
+        && !skb->flag.is_hw_rcv_checksum
+        && (skb->family == AF_INET6
+            ? skb_checksum_protocol6(skb, udp_total_len,
+                                     skb->ipv6_hdr->saddr,
+                                     skb->ipv6_hdr->daddr, IPPROTO_UDP)
+            : skb_checksum_protocol(skb, udp_total_len,
+                                    skb->ipv4_hdr->saddr,
+                                    skb->ipv4_hdr->daddr,
+                                    IPPROTO_UDP)) != 0)
+        return -1;
+    skb_truncate(skb, udp_total_len);
+    if (!skb_consume(skb, sizeof(*udp), true))
+        return -1;
+    return udp_receive_on_worker(skb);
+}
+static int udp_bind(struct Socket *sock, req *r, const struct sockaddr_in *addr, socklen_t addrlen)
+{
+    (void)r;
+    bind_table *bound_table = udp_bound_table(sock->family);
+    int ret = socket_bind_local(sock, addr, addrlen, bound_table);
+    if (ret < 0)
+        return ret;
+
+    if (!install_tuple(sock, udp_tuple_hash(sock->family))) {
+        WARN_LOG("Failed to install UDP Socket tuple");
+        unbind_saddr(sock, bound_table);
+        return -EADDRINUSE;
+    }
+    return 0;
+}
+
+static int udp_connect(struct Socket *sock, req *r, const struct sockaddr_in *addr, socklen_t addrlen)
+{
+    bool was_connected = sock->flag.is_connected;
+    bool was_hashed = sock->flag.is_hash;
+    bool is_v6 = sock->family == AF_INET6;
+    const struct sockaddr_in6 *addr6 = (const struct sockaddr_in6*)addr;
+    socklen_t required = is_v6 ? sizeof(*addr6) : sizeof(*addr);
+    uint32_t old_dip = sock->dip;
+    uint8_t old_dip6[16];
+    uint32_t old_scope_id = sock->dip6_scope_id;
+    uint16_t old_dport = sock->dport;
+    memcpy(old_dip6, sock->dip6, sizeof(old_dip6));
+
+    if (addrlen < required)
+        return -EINVAL;
+    if (addr->sin_family != sock->family)
+        return -EAFNOSUPPORT;
+
+    int route_ret = set_socket_route(sock,
+        is_v6 ? (const uint8_t*)&addr6->sin6_addr : (const uint8_t*)&addr->sin_addr.s_addr,
+        is_v6 ? addr6->sin6_scope_id : 0);
+    if (route_ret < 0)
+        return -EHOSTUNREACH;
+
+    if (!sock->flag.is_bound) {
+        int bind_ret = socket_auto_bind(sock, udp_bound_table(sock->family), NULL,
+            is_v6 ? (const uint8_t*)&addr6->sin6_addr : (const uint8_t*)&addr->sin_addr.s_addr,
+            is_v6 ? addr6->sin6_port : addr->sin_port,
+            is_v6 ? addr6->sin6_scope_id : 0);
+        if (bind_ret < 0)
+            return -EADDRINUSE;
+    }
+
+    if (was_hashed && !uninstall_tuple(sock, udp_tuple_hash(sock->family)))
+        return -EIO;
+
+    if (is_v6) {
+        memcpy(sock->dip6, &addr6->sin6_addr, 16);
+        sock->dip6_scope_id = addr6->sin6_scope_id;
+        sock->dport = addr6->sin6_port;
+    } else {
+        sock->dip = addr->sin_addr.s_addr;
+        sock->dport = addr->sin_port;
+    }
+
+    {
+        worker *tuple_worker = rss_select_worker_by_tuple(sock->family,
+            is_v6 ? sock->sip6 : (const uint8_t*)&sock->sip,
+            is_v6 ? sock->dip6 : (const uint8_t*)&sock->dip,
+            sock->sport, sock->dport);
+        if (tuple_worker != get_current_worker()) {
+            set_socket_worker(sock, tuple_worker);
+            worker_move_request(r, tuple_worker);
+            return REQ_PENDING;
+        }
+    }
+
+    if (!install_tuple(sock, udp_tuple_hash(sock->family))) {
+        WARN_LOG("Failed to install UDP Socket tuple on connect");
+        sock->dip = old_dip;
+        memcpy(sock->dip6, old_dip6, sizeof(old_dip6));
+        sock->dip6_scope_id = old_scope_id;
+        sock->dport = old_dport;
+        sock->flag.is_connected = was_connected;
+        if (was_hashed && !install_tuple(sock, udp_tuple_hash(sock->family)))
+            ERR_LOG("Failed to restore old UDP tuple after reconnect failure");
+        return -EADDRINUSE;
+    }
+    sock->flag.is_connected = 1;
+    return 0;
+}
+
+static int udp_recvfrom(struct Socket *sock, req *r, void *buf, uint32_t len, int flags, sockaddr_in *daddr, socklen_t *addrlen) {
+    if (!sock->flag.is_bound) {
+
+        return -ENOTCONN;
+    }
+    if (!sock->flag.is_hash) {
+
+        return -ENOTCONN;
+    }
+    if (sock->recv_queue.element_number == 0 && sock->error) {
+        int err = sock->error;
+        sock->error = 0;
+        return -err;
+    }
+
+    queue *q=&sock->recv_queue;
+    if (q->element_number==0) {
+        if (!r || (flags & MSG_DONTWAIT) || (sock->file_flags & O_NONBLOCK)) {
+            return -EAGAIN;
+        }
+
+        if (!sock->options.recv_timeout) {
+            stack_wait_request(sock, r, REQ_WAITING_READ);
+            return REQ_PENDING;
+        }
+
+        if (r->status == REQ_WAITING_READ && r->timeout_task
+            && r->timeout_task->timeout <= get_current_time_ms()) {
+            return -EAGAIN;
+        }
+
+        stack_wait_request_until(sock, r, REQ_WAITING_READ, get_current_time_ms() + get_time(&sock->recv_timeout));
+        return REQ_PENDING;
+    }
+
+    bool is_peek = (flags & MSG_PEEK) != 0;
+
+    skbuff *skb = is_peek ? SKB_FROM_NODE(get_queue_first(q), queue_node)
+                          : SKB_FROM_NODE(pop_queue(q), queue_node);
+
+    uint32_t avail = skb_data_len(skb);
+
+    if (!is_peek)
+        sock->recv_buffer_len -= avail;
+
+    bool truncated = false;
+    uint32_t recv_len = avail;
+    if (recv_len > len) {
+        DEBUG_LOG("udp_recvfrom: truncate datagram avail=%u buf_len=%u", avail, len);
+        truncated = true;
+        recv_len = len;
+    }
+
+    if (!skb_copy_bits(skb, 0, buf, recv_len)) {
+        if (!is_peek)
+            PUT_REF(skb);
+        return -EIO;
+    }
+
+    if (daddr && addrlen) {
+        struct sockaddr_storage out;
+        socklen_t required;
+        memset(&out, 0, sizeof(out));
+        if (sock->family == AF_INET6) {
+            struct sockaddr_in6 *out6 = (struct sockaddr_in6 *)&out;
+            out6->sin6_family = AF_INET6;
+            out6->sin6_port = skb->udp_hdr->sport;
+            memcpy(&out6->sin6_addr, skb->ipv6_hdr->saddr, 16);
+            if (IN6_IS_ADDR_LINKLOCAL(&out6->sin6_addr) && skb->recv_if)
+                out6->sin6_scope_id = (uint32_t)skb->recv_if->ifindex;
+            required = sizeof(*out6);
+        } else {
+            struct sockaddr_in *out4 = (struct sockaddr_in *)&out;
+            out4->sin_family = AF_INET;
+            out4->sin_port = skb->udp_hdr->sport;
+            out4->sin_addr.s_addr = skb->ipv4_hdr->saddr;
+            required = sizeof(*out4);
+        }
+        socklen_t capacity = *addrlen;
+        if (capacity > required)
+            capacity = required;
+        if (capacity)
+            memcpy(daddr, &out, capacity);
+        *addrlen = required;
+    }
+    if (!is_peek)
+        PUT_REF(skb);
+    return (int)((truncated && (flags & MSG_TRUNC)) ? avail : recv_len);
+}
+
+static int udp_read(struct Socket *sock, req *r, void *buf, uint32_t len)
+{
+    return udp_recvfrom(sock, r, buf, len, 0, NULL, NULL);
+}
+
+
+static int udp_sendto(struct Socket *sock, req *r, const void *buf, uint32_t len, int flags, sockaddr_in *dest_addr, socklen_t addrlen) {
+    (void)flags;
+    int ret = 0;
+    uint8_t orig_sip6[16], orig_dip6[16];
+    uint32_t orig_sip6_scope = sock->sip6_scope_id;
+    uint32_t orig_dip6_scope = sock->dip6_scope_id;
+    memcpy(orig_sip6, sock->sip6, 16);
+    memcpy(orig_dip6, sock->dip6, 16);
+    uint16_t orig_dport = sock->dport;
+    bool was_bound = sock->flag.is_bound;
+    bool is_v6 = sock->family == AF_INET6;
+    struct sockaddr_in6 *dest6 = (struct sockaddr_in6*)dest_addr;
+    static const uint8_t zero6[16];
+
+    uint32_t max_payload = UINT16_MAX - sizeof(udp_hdr) -
+        (is_v6 ? 0u : (uint32_t)sizeof(ipv4_hdr));
+    if (len > max_payload)
+        return -EMSGSIZE;
+    bind_table *bound_table = udp_bound_table(sock->family);
+
+    socklen_t required = is_v6 ? sizeof(*dest6) : sizeof(*dest_addr);
+    if (dest_addr && addrlen < required)
+        return -EINVAL;
+    if (dest_addr && dest_addr->sin_family != sock->family)
+        return -EAFNOSUPPORT;
+
+    if (sock->flag.is_connected) {
+        bool different = false;
+        if (dest_addr) {
+            different = is_v6
+                ? (dest6->sin6_port != sock->dport ||
+                   dest6->sin6_scope_id != sock->dip6_scope_id ||
+                   memcmp(&dest6->sin6_addr, sock->dip6, 16) != 0)
+                : (dest_addr->sin_port != sock->dport ||
+                   dest_addr->sin_addr.s_addr != sock->dip);
+        }
+        if (different)
+            return -EISCONN;
+    } else {
+        if (!dest_addr)
+            return -EDESTADDRREQ;
+        if (is_v6) {
+            memcpy(sock->dip6, &dest6->sin6_addr, 16);
+            sock->dip6_scope_id = dest6->sin6_scope_id;
+            sock->dport = dest6->sin6_port;
+        } else {
+            sock->dip = dest_addr->sin_addr.s_addr;
+            sock->dport = dest_addr->sin_port;
+        }
+    }
+
+    if (sock->error) {
+        int err = sock->error;
+        sock->error = 0;
+        ret = -err;
+        goto exit;
+    }
+
+    int route_ret = set_socket_route(sock,
+        is_v6 ? sock->dip6 : (const uint8_t*)&sock->dip,
+        is_v6 ? sock->dip6_scope_id : 0);
+    if (route_ret < 0) {
+        ret = -EHOSTUNREACH;
+        goto exit;
+    }
+
+    if (!sock->flag.is_bound) {
+        int bind_ret = socket_auto_bind(sock, bound_table, NULL,
+            is_v6 ? sock->dip6 : (const uint8_t*)&sock->dip,
+            sock->dport,
+            is_v6 ? sock->dip6_scope_id : 0);
+        if (bind_ret < 0) {
+            ret = -EADDRINUSE;
+            goto exit;
+        }
+    } else if ((is_v6 && memcmp(sock->sip6, zero6, 16) == 0) ||
+               (!is_v6 && sock->sip == 0)) {
+        uint8_t saddr[16];
+        const uint8_t *daddr = is_v6 ? sock->dip6 : (const uint8_t*)&sock->dip;
+        if (!if_search_best_saddr_by_daddr(sock->route->if_info, sock->family,
+                                           daddr, saddr)) {
+            ret = -EADDRNOTAVAIL;
+            goto exit;
+        }
+
+        addr_key key = { .port = sock->sport,
+                         .family = is_v6 ? AF_INET6 : AF_INET,
+                         .scope_id = is_v6 ? sock->sip6_scope_id : 0 };
+        if (is_v6)
+            memcpy(key.addr6, saddr, 16);
+        else
+            memcpy(&key.addr, saddr, 4);
+        if (bind_exist(&key, bound_table)) {
+            ret = -EADDRINUSE;
+            goto exit;
+        }
+        if (is_v6)
+            memcpy(sock->sip6, saddr, 16);
+        else
+            memcpy(&sock->sip, saddr, 4);
+    }
+
+    {
+        worker *tuple_worker = rss_select_worker_by_tuple(sock->family,
+            is_v6 ? sock->sip6 : (const uint8_t*)&sock->sip,
+            is_v6 ? sock->dip6 : (const uint8_t*)&sock->dip,
+            sock->sport, sock->dport);
+        if (tuple_worker != get_current_worker()) {
+            if (!r) {
+                ret = -EAGAIN;
+                goto exit;
+            }
+            set_socket_worker(sock, tuple_worker);
+            worker_move_request(r, tuple_worker);
+            return REQ_PENDING;
+        }
+    }
+
+    if (!is_v6 && route_is_broadcast(sock->route) && !sock->options.broadcast) {
+        DEBUG_LOG("Broadcast address requires SO_BROADCAST option");
+        ret = -EACCES;
+        goto exit;
+    }
+
+    uint32_t udp_l2_len = sock->route->if_info->l2_len;
+    uint32_t hdr_len = sizeof(udp_hdr) +
+        (is_v6 ? MAX_IP6_HDR_WITH_EXT_LEN : sizeof(ipv4_hdr)) + udp_l2_len;
+    skbuff *skb = skb_alloc(hdr_len + len);
+    if (!skb) {
+        ERR_LOG("skb alloc failed");
+        ret = -ENOMEM;
+        goto exit;
+    }
+    skb_reserve(skb, hdr_len);
+    udp_hdr *udp = (udp_hdr*)skb_data_push(
+        skb, sizeof(*udp), sizeof(*udp));
+    if (!udp) {
+        PUT_REF(skb);
+        ret = -ENOMEM;
+        goto exit;
+    }
+    skb->udp_hdr = udp;
+
+    uint32_t mtu = get_route_mtu(sock->route);
+    uint32_t l2_len = sock->route->if_info->l2_len;
+    uint32_t alloc_size = (mtu + l2_len) & ~7u;
+
+    if (!skb_data_append(skb, buf, len, alloc_size)) {
+        ERR_LOG("skb_data_append failed len=%u", (uint32_t)len);
+        PUT_REF(skb);
+        ret = -ENOMEM;
+        goto exit;
+    }
+
+    set_skb_by_socket(skb, sock);
+    udp_build_header(sock, skb);
+
+    int send_ret = udp_output(skb);
+    if (send_ret == 0) {
+        PUT_REF(skb);
+        ret = (int)len;
+        goto exit;
+    }
+
+    PUT_REF(skb);
+    switch (send_ret) {
+    case -EAGAIN:
+        ret = -ENOBUFS;
+        break;
+    case -ENETDOWN:
+        ret = -ENETDOWN;
+        break;
+    default:
+        ret = -EHOSTUNREACH;
+        break;
+    }
+
+exit:
+    if (was_bound)
+        memcpy(sock->sip6, orig_sip6, 16);
+    memcpy(sock->dip6, orig_dip6, 16);
+    if (was_bound)
+        sock->sip6_scope_id = orig_sip6_scope;
+    sock->dip6_scope_id = orig_dip6_scope;
+    sock->dport = orig_dport;
+    return ret;
+}
+
+static int udp_write(struct Socket *sock, req *r, const void *buf, uint32_t len)
+{
+    return udp_sendto(sock, r, buf, len, 0, NULL, 0);
+}
+
+
+
+static int udp_getsockname(struct Socket *sock, req *r, struct sockaddr_in *addr, socklen_t *addrlen)
+{
+    (void)r;
+    struct sockaddr_storage out;
+    socklen_t required;
+    memset(&out, 0, sizeof(out));
+    if (sock->family == AF_INET6) {
+        struct sockaddr_in6 *addr6 = (struct sockaddr_in6*)&out;
+        addr6->sin6_family = AF_INET6;
+        memcpy(&addr6->sin6_addr, sock->sip6, 16);
+        addr6->sin6_port = sock->sport;
+        addr6->sin6_scope_id = sock->sip6_scope_id;
+        required = sizeof(*addr6);
+    } else {
+        struct sockaddr_in *addr4 = (struct sockaddr_in*)&out;
+        addr4->sin_family = AF_INET;
+        addr4->sin_addr.s_addr = sock->sip;
+        addr4->sin_port = sock->sport;
+        required = sizeof(*addr4);
+    }
+    socklen_t capacity = *addrlen;
+    if (capacity > required) capacity = required;
+    if (capacity) memcpy(addr, &out, capacity);
+    *addrlen = required;
+    return 0;
+}
+
+static int udp_getpeername(struct Socket *sock, req *r, struct sockaddr_in *addr, socklen_t *addrlen)
+{
+    (void)r;
+    if (!sock->flag.is_connected)
+        return -ENOTCONN;
+    struct sockaddr_storage out;
+    socklen_t required;
+    memset(&out, 0, sizeof(out));
+    if (sock->family == AF_INET6) {
+        struct sockaddr_in6 *addr6 = (struct sockaddr_in6*)&out;
+        addr6->sin6_family = AF_INET6;
+        memcpy(&addr6->sin6_addr, sock->dip6, 16);
+        addr6->sin6_port = sock->dport;
+        addr6->sin6_scope_id = sock->dip6_scope_id;
+        required = sizeof(*addr6);
+    } else {
+        struct sockaddr_in *addr4 = (struct sockaddr_in*)&out;
+        addr4->sin_family = AF_INET;
+        addr4->sin_addr.s_addr = sock->dip;
+        addr4->sin_port = sock->dport;
+        required = sizeof(*addr4);
+    }
+    socklen_t capacity = *addrlen;
+    if (capacity > required) capacity = required;
+    if (capacity) memcpy(addr, &out, capacity);
+    *addrlen = required;
+    return 0;
+}
+
+static int udp_setsockopt(struct Socket *sock, req *r, int level, int optname, const void *optval, socklen_t optlen)
+{
+    (void)r;
+    if (level == SOL_SOCKET)
+        return socket_setsockopt(sock, level, optname, optval, optlen);
+    return -ENOPROTOOPT;
+}
+
+static int udp_getsockopt(struct Socket *sock, req *r, int level,int optname,void *optval,socklen_t *optlen)
+{
+    (void)r;
+    if (*optlen == 0)
+        return -EINVAL;
+
+    if (level == SOL_SOCKET)
+        return socket_getsockopt(sock, level, optname, optval, optlen);
+    return -ENOPROTOOPT;
+}
+
+static int udp_release(struct Socket *sock, req *r)
+{
+    (void)r;
+    destroy_socket(sock);
+    return 0;
+}
+
+static int udp_icmp_process(struct Socket *sock,
+                            const icmp_error_info *info, int err)
+{
+    (void)info;
+    if (!sock->flag.is_bound || !sock->flag.is_connected) {
+        return 0;
+    }
+
+    sock->error = err;
+    socket_notify_event(sock, notify_err);
+    return 0;
+}
+protocol_ops udp_protocol_ops = {
+    .protocol = IPPROTO_UDP,
+    .pcb_init = NULL,
+    .icmp_process = udp_icmp_process,
+    .read = udp_read,
+    .write = udp_write,
+    .recvfrom = udp_recvfrom,
+    .sendto = udp_sendto,
+    .release = udp_release,
+    .connect = udp_connect,
+    .bind = udp_bind,
+    .listen = NULL,
+    .accept = NULL,
+    .getsockname = udp_getsockname,
+    .getpeername = udp_getpeername,
+    .setsockopt = udp_setsockopt,
+    .getsockopt = udp_getsockopt,
+};

@@ -1,0 +1,170 @@
+#include "ip_metrics.h"
+
+#include <netinet/in.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hash.h"
+
+hash *ip_metrics_hash_v4;
+hash *ip_metrics_hash_v6;
+
+static void ip_metrics_free(void *opaque)
+{
+    ip_metrics *metrics = (ip_metrics*)opaque;
+
+    hash *table = metrics->family == AF_INET
+        ? ip_metrics_hash_v4 : ip_metrics_hash_v6;
+    uint32_t index = hash_bucket_index(table, metrics->node.hash);
+
+    HASH_BUCKET_WRLOCK(table, index);
+    if (metrics->node.pprev)
+        hash_unlink_node_locked(&metrics->node);
+    HASH_BUCKET_UNLOCK(table, index);
+    free(metrics);
+}
+
+int ip_metrics_init(void)
+{
+    ip_metrics_hash_v4 = hash_create_safe(
+        1024, HASH_KEY_OFFSET(ip_metrics, node, key),
+        sizeof(ip_metrics_key));
+    ip_metrics_hash_v6 = hash_create_safe(
+        1024, HASH_KEY_OFFSET(ip_metrics, node, key),
+        sizeof(ip_metrics_key));
+    if (!ip_metrics_hash_v4 || !ip_metrics_hash_v6)
+        return -1;
+    return 0;
+}
+
+ip_metrics *ip_metrics_get(int family, const uint8_t *dip, uint32_t ifindex)
+{
+    ip_metrics_key key = {0};
+    key.ifindex = ifindex;
+    memcpy(key.dip, dip, family == AF_INET6 ? 16u : 4u);
+
+    hash *table = family == AF_INET6
+        ? ip_metrics_hash_v6 : ip_metrics_hash_v4;
+
+    uint32_t value = general_hash_algorithm(
+        (const uint8_t*)&key, sizeof(key));
+    uint32_t index = hash_bucket_index(table, value);
+
+    HASH_BUCKET_WRLOCK(table, index);
+
+    hash_node *node = hash_find_node_locked(table, index, &key, value);
+    if (node) {
+        ip_metrics *metrics =
+            HASH_CONTAINER_OF(node, ip_metrics, node);
+        if (INC_REF_NOT_ZERO(metrics)) {
+            HASH_BUCKET_UNLOCK(table, index);
+            return metrics;
+        }
+        hash_unlink_node_locked(&metrics->node);
+    }
+
+    CREATE_REF(ip_metrics, metrics, ip_metrics_free);
+    if (!metrics) {
+        HASH_BUCKET_UNLOCK(table, index);
+        return NULL;
+    }
+    metrics->family = family;
+    metrics->key = key;
+    atomic_init(&metrics->rtt, IP_METRICS_RTO_MIN_MS);
+    atomic_init(&metrics->last_rtt_ms, 0);
+    atomic_init(&metrics->rttvar, 0);
+    atomic_init(&metrics->pmtu, 0);
+    atomic_init(&metrics->pmtu_updated_ms, 0);
+    hash_link_node_locked(table, index, &metrics->node, value);
+    HASH_BUCKET_UNLOCK(table, index);
+    return metrics;
+}
+
+bool ip_metrics_update_pmtu(ip_metrics *metrics, uint32_t mtu,
+                            uint32_t link_mtu, uint64_t now_ms)
+{
+    if (mtu >= link_mtu)
+        return false;
+    if ((metrics->family == AF_INET && mtu < 68u) ||
+        (metrics->family == AF_INET6 && mtu < 1280u))
+        return false;
+
+    uint32_t old = atomic_load_explicit(&metrics->pmtu,
+                                        memory_order_acquire);
+    while (old == 0 || mtu < old) {
+        if (atomic_compare_exchange_weak_explicit(
+                &metrics->pmtu, &old, mtu,
+                memory_order_acq_rel, memory_order_acquire)) {
+            atomic_store_explicit(&metrics->pmtu_updated_ms, now_ms,
+                                  memory_order_release);
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t ip_metrics_pmtu(const ip_metrics *metrics, uint32_t link_mtu,
+                         uint64_t now_ms)
+{
+    uint32_t pmtu = atomic_load_explicit(&metrics->pmtu,
+                                         memory_order_acquire);
+    uint64_t updated = atomic_load_explicit(&metrics->pmtu_updated_ms,
+                                            memory_order_acquire);
+    if (!pmtu || (uint64_t)now_ms - updated >= 10u * 60u * 1000u)
+        return link_mtu;
+    return min(pmtu, link_mtu);
+}
+
+uint32_t ip_metrics_default_rto(void)
+{
+    return IP_METRICS_RTO_MIN_MS;
+}
+
+uint32_t ip_metrics_srtt(const ip_metrics *metrics)
+{
+    return atomic_load_explicit(&metrics->rtt, memory_order_relaxed);
+}
+
+uint32_t ip_metrics_sample(ip_metrics *metrics, uint32_t measured_rtt)
+{
+    uint32_t last_rtt = atomic_load_explicit(&metrics->last_rtt_ms,
+                                             memory_order_relaxed);
+    uint32_t rtt = atomic_load_explicit(&metrics->rtt, memory_order_relaxed);
+    if (!last_rtt) {
+        atomic_store_explicit(&metrics->rtt, measured_rtt,
+                              memory_order_relaxed);
+        atomic_store_explicit(&metrics->rttvar, measured_rtt / 2u,
+                              memory_order_relaxed);
+    } else {
+        uint32_t rttvar = atomic_load_explicit(
+            &metrics->rttvar, memory_order_relaxed);
+        uint32_t err = rtt > measured_rtt
+            ? rtt - measured_rtt : measured_rtt - rtt;
+        atomic_store_explicit(&metrics->rttvar,
+            (uint32_t)(((uint64_t)3u * rttvar + err) / 4u),
+            memory_order_relaxed);
+        atomic_store_explicit(&metrics->rtt,
+            (uint32_t)(((uint64_t)7u * rtt + measured_rtt) / 8u),
+            memory_order_relaxed);
+    }
+    atomic_store_explicit(&metrics->last_rtt_ms, measured_rtt,
+                          memory_order_relaxed);
+
+    return ip_metrics_rto(metrics);
+}
+
+uint32_t ip_metrics_rto(const ip_metrics *metrics)
+{
+    uint32_t rtt = atomic_load_explicit(&metrics->rtt, memory_order_relaxed);
+    uint32_t rttvar = atomic_load_explicit(
+        &metrics->rttvar, memory_order_relaxed);
+    uint64_t rto = (uint64_t)rtt + 4ull * rttvar;
+    rto = max(rto, (uint64_t)IP_METRICS_RTO_MIN_MS);
+    return rto > IP_METRICS_RTO_MAX_MS
+        ? IP_METRICS_RTO_MAX_MS : (uint32_t)rto;
+}
+
+uint32_t ip_metrics_backoff(uint32_t rto)
+{
+    return min(rto * 2u, IP_METRICS_RTO_MAX_MS);
+}
