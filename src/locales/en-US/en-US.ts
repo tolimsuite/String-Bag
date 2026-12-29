@@ -18,9 +18,14 @@ export default {
   'pages.overview.status.start': 'Start acceleration',
   'pages.overview.status.stop': 'Stop acceleration',
   'pages.overview.status.started': 'Acceleration started',
+  'pages.overview.status.startedWithSpeedup': 'Acceleration started, engine performance +{value}%',
   'pages.overview.status.startedPartial':
     'Acceleration started: {applied} applied, {failed} need administrator privileges',
+  'pages.overview.status.startedPartialWithSpeedup':
+    'Acceleration started: {applied} applied, {failed} need administrator privileges; engine performance +{value}%',
   'pages.overview.status.stoppedDone': 'Acceleration stopped',
+  'pages.overview.status.optimizationDetail':
+    'Strategy {strategy} · RTT {rtt} ms · Bandwidth {bandwidth} Mbps · Pacing {pacing} Mbps',
   'pages.overview.upload.title': 'Upload',
   'pages.overview.download.title': 'Download',
   'pages.overview.traffic.peak': 'Peak {value}',

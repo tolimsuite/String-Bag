@@ -1,4 +1,5 @@
 import { useTranslation } from '@/locales';
+import { AnimatedNumber } from '@/components';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import { theme } from 'antd';
 import type { ReactElement } from 'react';
@@ -40,7 +41,16 @@ export function TrafficCard({ direction, series, available }: TrafficCardProps):
           </span>
         </div>
         <div className={styles.trafficValueRow}>
-          <span className={styles.trafficValue}>{split.value}</span>
+          {available && Number.isFinite(Number(split.value)) ? (
+            <AnimatedNumber
+              className={styles.trafficValue}
+              value={Number(split.value)}
+              decimals={split.value.includes('.') ? 1 : 0}
+              duration={0.45}
+            />
+          ) : (
+            <span className={styles.trafficValue}>{split.value}</span>
+          )}
           {split.unit && <span className={styles.trafficUnit}>{split.unit}</span>}
         </div>
         <div className={styles.trafficTotal}>

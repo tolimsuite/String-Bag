@@ -1,4 +1,10 @@
 import { LOCALE, LOCALE_STORAGE_KEY } from '@/constant';
+import configEnUS from '@/modules/config/locales/en-US';
+import configZhCN from '@/modules/config/locales/zh-CN';
+import toolsEnUS from '@/modules/tools/locales/en-US';
+import toolsZhCN from '@/modules/tools/locales/zh-CN';
+import trafficEnUS from '@/modules/traffic/locales/en-US';
+import trafficZhCN from '@/modules/traffic/locales/zh-CN';
 import { useCallback, useSyncExternalStore } from 'react';
 
 import enUS from './en-US/en-US';
@@ -6,13 +12,25 @@ import zhCN from './zh-CN/zh-CN';
 
 export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
-export type MessageKey = keyof typeof zhCN;
+const zhCNMessages = {
+  ...zhCN,
+  ...configZhCN,
+  ...trafficZhCN,
+  ...toolsZhCN,
+};
+
+export type MessageKey = keyof typeof zhCNMessages;
 
 export type MessageParams = Record<string, string | number>;
 
 const messages: Record<Locale, Record<MessageKey, string>> = {
-  [LOCALE.ZH_CN]: zhCN,
-  [LOCALE.EN_US]: enUS,
+  [LOCALE.ZH_CN]: zhCNMessages,
+  [LOCALE.EN_US]: {
+    ...enUS,
+    ...configEnUS,
+    ...trafficEnUS,
+    ...toolsEnUS,
+  },
 };
 
 function detectLocale(): Locale {

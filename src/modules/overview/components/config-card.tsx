@@ -1,4 +1,5 @@
 import { useTranslation } from '@/locales';
+import { AnimatedNumber } from '@/components';
 import { FileTextOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Tooltip } from 'antd';
 import { history } from '@umijs/max';
@@ -74,7 +75,13 @@ export function ConfigCard({
       </div>
 
       <div className={styles.configValueRow}>
-        <span className={styles.configPercent}>{summary ? `${percent}%` : '--'}</span>
+        <span className={styles.configPercent}>
+          {summary ? (
+            <AnimatedNumber value={percent} decimals={0} suffix="%" duration={0.6} />
+          ) : (
+            '--'
+          )}
+        </span>
         {summary && (
           <span className={styles.configTunables}>
             {t('pages.overview.config.tunables', {

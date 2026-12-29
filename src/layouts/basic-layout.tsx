@@ -1,3 +1,4 @@
+import { PageTransition } from '@/components';
 import { LocaleSwitch } from '@/components/locale-switch';
 import { useTranslation } from '@/locales';
 import { getSystemBranding } from '@/system-config';
@@ -46,7 +47,9 @@ export default function BasicLayout(): ReactElement {
         </a>
       )}
     >
-      <Outlet />
+      <PageTransition transitionKey={pathname}>
+        <Outlet />
+      </PageTransition>
     </ProLayout>
   );
 }

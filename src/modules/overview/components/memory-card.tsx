@@ -1,4 +1,5 @@
 import { useTranslation } from '@/locales';
+import { AnimatedNumber } from '@/components';
 import { DatabaseOutlined, RightOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { history } from '@umijs/max';
@@ -40,7 +41,15 @@ export function MemoryCard({ memory }: MemoryCardProps): ReactElement {
 
       <div className={styles.memoryValueRow}>
         <span className={styles.memoryValue}>
-          {memory ? formatMegaBytes(total) : '--'}
+          {memory ? (
+            <AnimatedNumber
+              value={Number(formatMegaBytes(total))}
+              decimals={1}
+              duration={0.6}
+            />
+          ) : (
+            '--'
+          )}
         </span>
         <span className={styles.memoryUnit}>MB</span>
       </div>

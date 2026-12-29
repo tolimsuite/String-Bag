@@ -67,6 +67,14 @@ export interface OptimizationStats {
   cycle_ms: number;
   last_cycle_at_ms: number;
   last_error: string | null;
+  benchmark?: BenchmarkResult | null;
+}
+
+export interface BenchmarkResult {
+  baseline_ms: number;
+  accelerated_ms: number;
+  speedup_percent: number;
+  requests: number;
 }
 
 export interface AccelerationInfo {

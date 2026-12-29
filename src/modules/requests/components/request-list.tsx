@@ -1,6 +1,13 @@
 import { useTranslation } from '@/locales';
 import { formatBytes, formatLatency } from '@/utils';
-import { ReloadOutlined, SwapOutlined } from '@ant-design/icons';
+import { ContextMenu } from '@/components';
+import {
+  CopyOutlined,
+  EyeInvisibleOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  SwapOutlined,
+} from '@ant-design/icons';
 import { Button, Dropdown, Empty } from 'antd';
 import type { MenuProps } from 'antd';
 import type { ReactElement } from 'react';
@@ -53,6 +60,9 @@ interface RequestListProps {
   onClearOnlyHost: () => void;
   hiddenCount: number;
   onShowAllHosts: () => void;
+  onCopy: (text: string) => void;
+  onOnlyHost: (host: string) => void;
+  onHideHost: (host: string) => void;
 }
 
 function toMenuItems(options: { key: string; label: string; count?: number }[]): MenuProps['items'] {
@@ -85,6 +95,9 @@ export function RequestList({
   onClearOnlyHost,
   hiddenCount,
   onShowAllHosts,
+  onCopy,
+  onOnlyHost,
+  onHideHost,
 }: RequestListProps): ReactElement {
   const t = useTranslation();
   const { styles, cx } = useStyles();
@@ -117,73 +130,111 @@ export function RequestList({
     const route = requestRoute(record);
     const failed = route === 'error';
     const selected = selectedKey === `request-${record.id}`;
+    const host = record.host || record.url;
+    const contextItems: MenuProps['items'] = [
+      { key: 'copyUrl', icon: <CopyOutlined />, label: t('pages.requests.detail.copyUrl') },
+      { key: 'copyHost', icon: <CopyOutlined />, label: t('pages.requests.detail.copyHost') },
+      { type: 'divider' },
+      { key: 'onlyHost', icon: <SearchOutlined />, label: t('pages.requests.detail.onlyHost') },
+      { key: 'hideHost', icon: <EyeInvisibleOutlined />, label: t('pages.requests.detail.hide') },
+    ];
+    const handleContext: MenuProps['onClick'] = ({ key }) => {
+      if (key === 'copyUrl') {
+        onCopy(record.url);
+      } else if (key === 'copyHost') {
+        onCopy(host);
+      } else if (key === 'onlyHost') {
+        onOnlyHost(host);
+      } else if (key === 'hideHost') {
+        onHideHost(host);
+      }
+    };
     return (
-      <button
-        key={record.id}
-        type="button"
-        className={cx(styles.row, selected && styles.rowSelected)}
-        onClick={() => onSelect(`request-${record.id}`)}
-      >
-        <span className={cx(styles.rowIcon, failed && styles.rowIconError)}>
-          <MethodIcon method={record.method} />
-          <span className={cx(styles.rowDot, failed ? styles.rowDotError : styles.rowDotOk)} />
-        </span>
-        <span className={styles.rowMain}>
-          <span className={styles.rowTitle} title={record.url}>
-            {record.host || record.url}
+      <ContextMenu key={record.id} items={contextItems} onClick={handleContext}>
+        <button
+          type="button"
+          className={cx(styles.row, selected && styles.rowSelected)}
+          onClick={() => onSelect(`request-${record.id}`)}
+        >
+          <span className={cx(styles.rowIcon, failed && styles.rowIconError)}>
+            <MethodIcon method={record.method} />
+            <span className={cx(styles.rowDot, failed ? styles.rowDotError : styles.rowDotOk)} />
           </span>
-          <span className={styles.rowMeta}>
-            <span className={styles.metaPill}>{record.method}</span>
-            <span className={cx(styles.metaPill, failed && styles.metaPillError)}>
-              {t(ROUTE_MESSAGE_KEYS[route])}
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle} title={record.url}>
+              {record.host || record.url}
             </span>
-            <span className={styles.metaPill}>{formatLatency(record.elapsed_ms)}</span>
+            <span className={styles.rowMeta}>
+              <span className={styles.metaPill}>{record.method}</span>
+              <span className={cx(styles.metaPill, failed && styles.metaPillError)}>
+                {t(ROUTE_MESSAGE_KEYS[route])}
+              </span>
+              <span className={styles.metaPill}>{formatLatency(record.elapsed_ms)}</span>
+            </span>
           </span>
-        </span>
-        <span className={styles.rowRight}>
-          <span className={cx(styles.rowPrimary, failed && styles.rowPrimaryError)}>
-            {failed ? t('pages.requests.route.error') : (record.status ?? '—')}
+          <span className={styles.rowRight}>
+            <span className={cx(styles.rowPrimary, failed && styles.rowPrimaryError)}>
+              {failed ? t('pages.requests.route.error') : (record.status ?? '—')}
+            </span>
+            <span className={styles.rowSecondary}>{formatBytes(record.bytes_received)}</span>
           </span>
-          <span className={styles.rowSecondary}>{formatBytes(record.bytes_received)}</span>
-        </span>
-      </button>
+        </button>
+      </ContextMenu>
     );
   };
 
   const renderDnsRow = (record: DnsRecord): ReactElement => {
     const selected = selectedKey === `dns-${record.id}`;
     const type = dnsRecordType(record);
+    const contextItems: MenuProps['items'] = [
+      { key: 'copyHost', icon: <CopyOutlined />, label: t('pages.requests.detail.copyHost') },
+      { key: 'onlyHost', icon: <SearchOutlined />, label: t('pages.requests.detail.onlyHost') },
+      { key: 'hideHost', icon: <EyeInvisibleOutlined />, label: t('pages.requests.detail.hide') },
+    ];
+    const handleContext: MenuProps['onClick'] = ({ key }) => {
+      if (key === 'copyHost') {
+        onCopy(record.host);
+      } else if (key === 'onlyHost') {
+        onOnlyHost(record.host);
+      } else if (key === 'hideHost') {
+        onHideHost(record.host);
+      }
+    };
     return (
-      <button
-        key={record.id}
-        type="button"
-        className={cx(styles.row, selected && styles.rowSelected)}
-        onClick={() => onSelect(`dns-${record.id}`)}
-      >
-        <span className={styles.dnsBadge}>{type}</span>
-        <span className={styles.rowMain}>
-          <span className={styles.rowTitle} title={record.host}>
-            {record.host}
-          </span>
-          <span className={styles.rowMeta}>
-            {record.ok ? (
-              <span className={styles.dnsAddress} title={record.addresses.join(', ')}>
-                {record.addresses.join(', ') || '—'}
+      <ContextMenu key={record.id} items={contextItems} onClick={handleContext}>
+        <button
+          type="button"
+          className={cx(styles.row, selected && styles.rowSelected)}
+          onClick={() => onSelect(`dns-${record.id}`)}
+        >
+          <span className={styles.dnsBadge}>{type}</span>
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle} title={record.host}>
+              {record.host}
+            </span>
+            <span className={styles.rowMeta}>
+              {record.ok ? (
+                <span className={styles.dnsAddress} title={record.addresses.join(', ')}>
+                  {record.addresses.join(', ') || '—'}
+                </span>
+              ) : (
+                <span
+                  className={cx(styles.dnsAddress, styles.routeError)}
+                  title={record.error ?? undefined}
+                >
+                  {record.error ?? t('pages.requests.dns.failed')}
+                </span>
+              )}
+              <span className={cx(styles.metaPill, !record.ok && styles.metaPillError)}>
+                {record.ok ? t('pages.requests.dns.ok') : t('pages.requests.dns.failed')}
               </span>
-            ) : (
-              <span className={cx(styles.dnsAddress, styles.routeError)} title={record.error ?? undefined}>
-                {record.error ?? t('pages.requests.dns.failed')}
-              </span>
-            )}
-            <span className={cx(styles.metaPill, !record.ok && styles.metaPillError)}>
-              {record.ok ? t('pages.requests.dns.ok') : t('pages.requests.dns.failed')}
             </span>
           </span>
-        </span>
-        <span className={styles.rowRight}>
-          <span className={styles.rowPrimary}>{formatLatency(record.elapsed_ms)}</span>
-        </span>
-      </button>
+          <span className={styles.rowRight}>
+            <span className={styles.rowPrimary}>{formatLatency(record.elapsed_ms)}</span>
+          </span>
+        </button>
+      </ContextMenu>
     );
   };
 

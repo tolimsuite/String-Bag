@@ -1,3 +1,4 @@
+import { Reveal } from '@/components';
 import type { ReactElement } from 'react';
 
 import { ActivityCard } from './components/activity-card';
@@ -24,7 +25,7 @@ export default function OverviewPage(): ReactElement {
 
   return (
     <div className={styles.page}>
-      <div className={styles.rowTop}>
+      <Reveal className={styles.rowTop}>
         <StatusCard
           snapshot={snapshot}
           connected={connected}
@@ -33,9 +34,9 @@ export default function OverviewPage(): ReactElement {
         />
         <TrafficCard direction="up" series={upload} available={trafficAvailable} />
         <TrafficCard direction="down" series={download} available={trafficAvailable} />
-      </div>
+      </Reveal>
 
-      <div className={styles.rowMiddle}>
+      <Reveal className={styles.rowMiddle} delay={0.06}>
         <LocalIpCard ip={snapshot?.local_ip ?? null} />
         <ConfigCard
           platform={snapshot?.platform ?? null}
@@ -45,9 +46,9 @@ export default function OverviewPage(): ReactElement {
         />
         <ServiceStatusCard services={services} />
         <MemoryCard memory={snapshot?.memory ?? null} />
-      </div>
+      </Reveal>
 
-      <div className={styles.rowBottom}>
+      <Reveal className={styles.rowBottom} delay={0.12}>
         <ActivityCard
           pool={snapshot?.pool ?? null}
           requestsTotal={snapshot?.requests_total ?? 0}
@@ -56,7 +57,7 @@ export default function OverviewPage(): ReactElement {
           recentDnsQueries={snapshot?.recent_dns_queries ?? []}
         />
         <PolicyCard demos={congestion} />
-      </div>
+      </Reveal>
     </div>
   );
 }

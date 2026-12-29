@@ -18,9 +18,14 @@ export default {
   'pages.overview.status.start': '开启网络加速',
   'pages.overview.status.stop': '停止网络加速',
   'pages.overview.status.started': '网络加速已开启',
+  'pages.overview.status.startedWithSpeedup': '网络加速已开启，引擎性能提升 {value}%',
   'pages.overview.status.startedPartial':
     '网络加速已开启：{applied} 项已生效，{failed} 项需要管理员权限',
+  'pages.overview.status.startedPartialWithSpeedup':
+    '网络加速已开启：{applied} 项已生效，{failed} 项需要管理员权限；引擎性能提升 {value}%',
   'pages.overview.status.stoppedDone': '网络加速已停止',
+  'pages.overview.status.optimizationDetail':
+    '策略 {strategy} · RTT {rtt} ms · 带宽 {bandwidth} Mbps · 限速 {pacing} Mbps',
   'pages.overview.upload.title': '上传',
   'pages.overview.download.title': '下载',
   'pages.overview.traffic.peak': '峰值 {value}',

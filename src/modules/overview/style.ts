@@ -169,6 +169,12 @@ export default createStyles(({ css, token }) => ({
     color: token.colorTextLightSolid,
     backgroundColor: token.colorWarning,
   }),
+  statusTagBoost: css({
+    gap: 4,
+    color: token.colorTextLightSolid,
+    backgroundColor: token.colorPrimary,
+    fontVariantNumeric: 'tabular-nums',
+  }),
   powerButton: css({
     display: 'inline-flex',
     alignItems: 'center',

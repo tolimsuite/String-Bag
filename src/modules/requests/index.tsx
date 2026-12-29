@@ -1,3 +1,4 @@
+import { Reveal } from '@/components';
 import { useTranslation } from '@/locales';
 import { copyText } from '@/utils';
 import {
@@ -288,39 +289,54 @@ export default function RequestsPage(): ReactElement {
             onClearOnlyHost={() => setOnlyHost(null)}
             hiddenCount={hiddenHosts.length}
             onShowAllHosts={() => setHiddenHosts([])}
+            onCopy={(text) => void handleCopy(text)}
+            onOnlyHost={handleOnlyHost}
+            onHideHost={handleHideHost}
           />
         </aside>
 
         <div className={styles.rightPane}>
-          {selectedRequest ? (
-            <ConnectionDetail
-              record={selectedRequest}
-              onCopy={(text) => void handleCopy(text)}
-              onOnlyHost={handleOnlyHost}
-              onHideHost={handleHideHost}
-            />
-          ) : selectedDns ? (
-            <DnsDetail
-              record={selectedDns}
-              relatedRequests={relatedRequests}
-              onSelectRelated={handleSelectRelated}
-              onCopy={(text) => void handleCopy(text)}
-              onOnlyHost={handleOnlyHost}
-              onHideHost={handleHideHost}
-            />
-          ) : (
-            <OverviewPanel
-              snapshot={snapshot}
-              metrics={metrics}
-              connected={connected}
-              upload={upload}
-              download={download}
-              requests={newestRequests}
-              dnsRecords={newestDns}
-              hostSort={hostSort}
-              onHostSortChange={setHostSort}
-            />
-          )}
+          <Reveal
+            key={
+              selectedRequest
+                ? `request-${selectedRequest.id}`
+                : selectedDns
+                  ? `dns-${selectedDns.id}`
+                  : `overview-${tab}`
+            }
+            duration={0.32}
+            y={8}
+          >
+            {selectedRequest ? (
+              <ConnectionDetail
+                record={selectedRequest}
+                onCopy={(text) => void handleCopy(text)}
+                onOnlyHost={handleOnlyHost}
+                onHideHost={handleHideHost}
+              />
+            ) : selectedDns ? (
+              <DnsDetail
+                record={selectedDns}
+                relatedRequests={relatedRequests}
+                onSelectRelated={handleSelectRelated}
+                onCopy={(text) => void handleCopy(text)}
+                onOnlyHost={handleOnlyHost}
+                onHideHost={handleHideHost}
+              />
+            ) : (
+              <OverviewPanel
+                snapshot={snapshot}
+                metrics={metrics}
+                connected={connected}
+                upload={upload}
+                download={download}
+                requests={newestRequests}
+                dnsRecords={newestDns}
+                hostSort={hostSort}
+                onHostSortChange={setHostSort}
+              />
+            )}
+          </Reveal>
         </div>
       </div>
     </div>

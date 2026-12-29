@@ -12,6 +12,8 @@ export const antd: RuntimeAntdConfig = (memo) => {
     token: {
       colorPrimary: '#1677ff',
       borderRadius: 8,
+      fontFamily:
+        "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif",
     },
   };
   return memo;
