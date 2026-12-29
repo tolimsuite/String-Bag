@@ -19,8 +19,20 @@ String-Bag/
 │     └─ src/{lib.rs,congestion/,kcp/,quic/,transport/}
 ├─ core/                    # Tauri 2 后端（Rust）
 ├─ src/                     # 前端（Umi Max + Ant Design 6）
-├─ config/config.ts         # Umi 配置（路由、布局、antd 插件等）
-└─ package.json / tsconfig.json / typings.d.ts
+│  ├─ modules/home/         # 业务模块（index / components / hooks / model / requests / style）
+│  ├─ layouts/              # 布局（basic-layout / menu / style）
+│  ├─ components/           # 公共组件（locale-switch 等）
+│  ├─ constant/             # 全局常量与枚举
+│  ├─ locales/              # 中英文文案（zh-CN / en-US）
+│  ├─ styles/               # 全局样式
+│  ├─ utils/                # 公共工具
+│  ├─ requests.ts           # Tauri 命令调用封装
+│  ├─ system-config.ts      # 系统品牌配置
+│  ├─ app.tsx               # 运行时配置（antd 主题、错误边界）
+│  ├─ loading.tsx           # 路由加载组件
+│  └─ typings.d.ts
+├─ config/{config.ts,routes.tsx}  # Umi 配置与路由
+└─ package.json / tsconfig.json / bun.lock
 ```
 
 ## 三语言核心与调用关系
@@ -57,6 +69,6 @@ bun run build               # 构建前端到 dist/
 Tauri 桌面端：
 
 ```bash
-bun run tauri dev
-bun run tauri build
+bun tauri:dev              # 等价于 bun run tauri dev
+bun tauri:build            # 等价于 bun run tauri build
 ```

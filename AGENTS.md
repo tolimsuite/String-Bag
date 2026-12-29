@@ -8,7 +8,7 @@ These instructions apply to the entire repository.
 
 - String-Bag is a local network acceleration project implemented in C, C++, and Rust. It must not call third-party online APIs, upload telemetry, or change DNS, hosts, routes, firewall, or network interface configuration.
 - The Rust network kernel lives in `crates/hive` and the connection engine lives in `crates/connectx`. The Tauri backend lives in `core/`. Vendored language cores live in `vendor/` and are shared by both crates.
-- The web frontend uses React 19, Umi Max 4, Ant Design 6, and Ant Design Pro Components. Frontend files (`src/`, `public/`, `config/`, `package.json`, `bun.lock`, `tsconfig.json`, `typings.d.ts`, `umi-home.png`) are excluded from backend and core commits unless the task explicitly includes frontend work.
+- The web frontend uses React 19, Umi Max 4, Ant Design 6, and Ant Design Pro Components. Frontend files (`src/`, `public/`, `config/`, `package.json`, `bun.lock`, `tsconfig.json`) are excluded from backend and core commits unless the task explicitly includes frontend work.
 - Structural decisions are recorded in this file and the rules under `.agents/rules/`. Keep instructions and rules aligned with the code.
 
 ## Architecture
@@ -45,6 +45,12 @@ These instructions apply to the entire repository.
 - `core/` is the Tauri 2 backend. `core/src/lib.rs` registers `AppState` and every action in `invoke_handler`.
 - `core/src/actions/` contains one module per feature (`system`, `vendor`, `tuning`, `diagnostics`, `algorithm`, `qos`, `data`, `network`, `kcp`, `transport`), with `mod.rs` re-exporting all actions. Every action is covered by unit tests.
 - Actions convert crate errors to `Result<T, String>` at the boundary; crates keep typed errors. Network tests use only loopback servers.
+
+### src
+
+- `src/` follows the BrainID app layout: `modules/` hosts feature modules (entry `index.tsx`, `components/`, `hooks/`, `model.ts`, `requests.ts`, `style.ts`), `layouts/` holds `basic-layout.tsx`, `menu.ts`, and `style.ts`, and `components/`, `constant/`, `locales/`, `styles/`, `utils/` hold app-wide shared code.
+- Root files: `src/app.tsx` (runtime `antd` theme config and error boundary), `src/loading.tsx`, `src/requests.ts` (Tauri command wrapper), `src/system-config.ts` (branding), and `src/typings.d.ts`.
+- Routes live in `config/routes.tsx`; `config/config.ts` enables the Umi Max `antd` plugin, routes, and utoopack.
 
 ## Build and Verification
 
