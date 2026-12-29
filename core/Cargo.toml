@@ -22,6 +22,9 @@ hive = { path = "../crates/hive" }
 connectx = { path = "../crates/connectx" }
 embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
 
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+libc = "0.2"
+
 
 [profile.release]
 codegen-units = 1

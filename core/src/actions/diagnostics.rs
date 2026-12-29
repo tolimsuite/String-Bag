@@ -1,6 +1,9 @@
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use tauri::State;
+
+use crate::state::AppState;
 use hive::diagnostics::probe::{
     ProbeConfig, ProbeReport, ThroughputReport, connect_latency as hive_connect_latency,
     default_gateway as hive_default_gateway, loopback_throughput as hive_loopback_throughput,
@@ -71,8 +74,13 @@ pub fn default_gateway() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn resolve_target(target: String) -> Result<Vec<String>, String> {
-    resolve_target_impl(&target)
+pub fn resolve_target(state: State<'_, AppState>, target: String) -> Result<Vec<String>, String> {
+    let started = Instant::now();
+    let result = resolve_target_impl(&target);
+    state
+        .activity()
+        .record_dns(&target, started.elapsed(), &result);
+    result
 }
 
 #[tauri::command]

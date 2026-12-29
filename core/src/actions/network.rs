@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -396,13 +396,28 @@ pub fn parse_url(url: String, join: Option<String>) -> Result<UrlReport, String>
     parse_url_impl(&url, join.as_deref())
 }
 
+fn estimate_request_bytes(method: &str, url: &str, headers: &[Header], body_len: usize) -> u64 {
+    let header_bytes: usize = headers
+        .iter()
+        .map(|header| header.name.len() + header.value.len() + 4)
+        .sum();
+    (method.len() + url.len() + header_bytes + body_len + 12) as u64
+}
+
 #[tauri::command]
 pub fn http_get(
     state: State<'_, AppState>,
     url: String,
     headers: Option<Vec<Header>>,
 ) -> Result<Response, String> {
-    http_get_impl(state.client(), &url, headers.as_deref().unwrap_or(&[]))
+    let started = Instant::now();
+    let headers = headers.unwrap_or_default();
+    let result = http_get_impl(state.client(), &url, &headers);
+    let bytes_sent = estimate_request_bytes("GET", &url, &headers, 0);
+    state
+        .activity()
+        .record_request("GET", &url, bytes_sent, started.elapsed(), &result);
+    result
 }
 
 #[tauri::command]
@@ -413,18 +428,31 @@ pub fn http_post(
     content_type: Option<String>,
     headers: Option<Vec<Header>>,
 ) -> Result<Response, String> {
-    http_post_impl(
+    let started = Instant::now();
+    let headers = headers.unwrap_or_default();
+    let result = http_post_impl(
         state.client(),
         &url,
         &body,
         content_type.as_deref(),
-        headers.as_deref().unwrap_or(&[]),
-    )
+        &headers,
+    );
+    let bytes_sent = estimate_request_bytes("POST", &url, &headers, body.len());
+    state
+        .activity()
+        .record_request("POST", &url, bytes_sent, started.elapsed(), &result);
+    result
 }
 
 #[tauri::command]
 pub fn http_head(state: State<'_, AppState>, url: String) -> Result<Response, String> {
-    http_head_impl(state.client(), &url)
+    let started = Instant::now();
+    let result = http_head_impl(state.client(), &url);
+    let bytes_sent = estimate_request_bytes("HEAD", &url, &[], 0);
+    state
+        .activity()
+        .record_request("HEAD", &url, bytes_sent, started.elapsed(), &result);
+    result
 }
 
 #[tauri::command]
@@ -436,14 +464,22 @@ pub fn http_request(
     body: Option<String>,
     timeout_ms: Option<u64>,
 ) -> Result<Response, String> {
-    http_request_impl(
+    let started = Instant::now();
+    let headers = headers.unwrap_or_default();
+    let result = http_request_impl(
         state.client(),
         &method,
         &url,
-        headers.as_deref().unwrap_or(&[]),
+        &headers,
         body.as_deref(),
         timeout_ms,
-    )
+    );
+    let bytes_sent =
+        estimate_request_bytes(&method, &url, &headers, body.as_deref().map_or(0, str::len));
+    state
+        .activity()
+        .record_request(&method, &url, bytes_sent, started.elapsed(), &result);
+    result
 }
 
 #[tauri::command]
@@ -490,11 +526,21 @@ pub fn preconnect(
 
 #[tauri::command]
 pub fn resolve_host(
+    state: State<'_, AppState>,
     host: String,
     port: u16,
     cache_ttl_ms: Option<u64>,
 ) -> Result<ResolverReport, String> {
-    resolve_host_impl(&host, port, cache_ttl_ms.unwrap_or(60_000))
+    let started = Instant::now();
+    let result = resolve_host_impl(&host, port, cache_ttl_ms.unwrap_or(60_000));
+    let dns_result = match &result {
+        Ok(report) => Ok(report.system_addrs.clone()),
+        Err(error) => Err(error.clone()),
+    };
+    state
+        .activity()
+        .record_dns(&host, started.elapsed(), &dns_result);
+    result
 }
 
 #[tauri::command]

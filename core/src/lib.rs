@@ -1,7 +1,12 @@
 pub mod actions;
+mod alloc;
 pub mod state;
 
+use alloc::TrackingAllocator;
 use state::AppState;
+
+#[global_allocator]
+static GLOBAL: TrackingAllocator = TrackingAllocator;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -68,6 +73,9 @@ pub fn run() {
             actions::network::tls_info,
             actions::kcp::kcp_echo_demo,
             actions::transport::socket_demo,
+            actions::overview::overview_snapshot,
+            actions::acceleration::start_acceleration,
+            actions::acceleration::stop_acceleration,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

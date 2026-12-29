@@ -9,6 +9,7 @@ dependencies = [
  "connectx",
  "embassy-executor",
  "hive",
+ "libc",
  "serde",
  "serde_json",
  "tauri",
