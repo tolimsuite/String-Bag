@@ -1,0 +1,102 @@
+# Repository Instructions
+
+## Scope
+
+These instructions apply to the entire repository.
+
+## Project
+
+- String-Bag is a local network acceleration project implemented in C, C++, and Rust. It must not call third-party online APIs, upload telemetry, or change DNS, hosts, routes, firewall, or network interface configuration.
+- The Rust network kernel lives in `crates/hive` and the connection engine lives in `crates/connectx`. The Tauri backend lives in `core/`. Vendored language cores live in `vendor/` and are shared by both crates.
+- The web frontend uses React 19, Umi Max 4, Ant Design 6, and Ant Design Pro Components. Frontend files (`src/`, `public/`, `config/`, `package.json`, `bun.lock`, `tsconfig.json`, `typings.d.ts`, `umi-home.png`) are excluded from backend and core commits unless the task explicitly includes frontend work.
+- Structural decisions are recorded in this file and the rules under `.agents/rules/`. Keep instructions and rules aligned with the code.
+
+## Architecture
+
+### crates/hive
+
+- `src/algorithm/`: self-developed algorithms — `Hive-RTT` (`rtt.rs`), `Hive-BW` (`bandwidth.rs`), `HiveCC` (`cc.rs`), and the DRR fair queue (`fair_queue.rs`).
+- `src/memory/`: reusable buffer pool. `src/telemetry/`: counters, histograms, latency summaries. `src/qos/`: token-bucket pacers, priority queue, adaptive pacer.
+- `src/transport/socket.rs`: TCP socket options and inspection. `src/transport/kcp.rs`: safe `KcpSession` over the C KCP core in `vendor/nest`.
+- `src/platform/`: TCP tuning, snapshots, profiles, and restore for macOS, Linux, and Windows. Only documented TCP parameters may be modified, and changes must be snapshot-first and restorable.
+- `src/diagnostics/`: loopback probes, throughput baseline, and gateway lookup.
+- `src/vendor/`: typed bridges to `vendor/nest`, `vendor/trochilus`, and `vendor/queen`.
+- `build.rs` compiles the C sources from `vendor/nest/src` and the C++ sources from `vendor/trochilus/src` into static libraries linked by hive.
+
+### crates/connectx
+
+- `src/net/`: resolver, Happy Eyeballs dialer, TCP/TLS transport, and connection pool.
+- `src/http/`: HTTP/1.1 client, URL parsing, message types, and wire codec.
+- `src/data/`: TTL cache, singleflight coalescing, gzip/deflate compression.
+- `src/algo/`: `CX-AWC` adaptive concurrency window and limiter, plus `vendor/queen` congestion controller adapters.
+- `src/vendor.rs`: vendor self-check exercising nest, trochilus, and queen through hive and direct queen calls.
+
+### vendor packages
+
+- Every vendor package keeps its sources directly under `vendor/<package>/src/`; do not add `upstream`, `third_party`, `crates`, `tests`, README, or license files under `vendor/`.
+- `vendor/nest` (C11): KCP adapter and C core (`src/kcp`), adapted msquic modules (`src/quic`), adapted netfast modules (`src/stack`). The public C API is `src/nest.h`.
+- `vendor/trochilus` (C++17): C ABI bridge (`src/trochilus.h`, `src/trochilus.cpp`), brynet headers (`src/net/brynet`), and the XTCP userspace stack (`src/stack`). All 31 C++ sources participate in the build.
+- `vendor/queen` (Rust): `congestion`, `kcp`, `transport::{kcp_io, kcp2_std, kcp2_embassy}`, and compiled pure-Rust tquic/quiche modules under `src/quic`. Its `build.rs` compiles `vendor/nest/src/kcp/ikcp.c` for the kcp-io FFI.
+- Vendored upstream sources under `vendor/*/src` carry no comments; comments follow `.agents/rules/comment.md`.
+- Upstream code that cannot be built on the default platform (msquic OpenSSL/QuicTLS paths, netfast AF_XDP/BPF paths, full tquic/quiche stacks requiring the missing BoringSSL submodule) remains source-only under `src/` and must be documented when touched.
+
+### core
+
+- `core/` is the Tauri 2 backend. `core/src/lib.rs` registers `AppState` and every action in `invoke_handler`.
+- `core/src/actions/` contains one module per feature (`system`, `vendor`, `tuning`, `diagnostics`, `algorithm`, `qos`, `data`, `network`, `kcp`, `transport`), with `mod.rs` re-exporting all actions. Every action is covered by unit tests.
+- Actions convert crate errors to `Result<T, String>` at the boundary; crates keep typed errors. Network tests use only loopback servers.
+
+## Build and Verification
+
+- Full verification: `bash scripts/verify-all.sh`. It runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` for `crates/hive`, `crates/connectx`, `vendor/queen`, and `core`.
+- Package-specific checks while iterating: `cargo test` in each package directory, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings`.
+- Windows compile check for hive when touching platform or C sources: `cargo check --target x86_64-pc-windows-msvc --all-targets` in `crates/hive`.
+- All tests must be deterministic and local; no test may call third-party online services.
+- Frontend checks (`bun run typecheck`, `bun run build`) are separate from `scripts/verify-all.sh`.
+
+## CodeGraph
+
+- A local CodeGraph index may live in `.codegraph/`; only `.codegraph/.gitignore` is tracked and generated index files stay local and ignored. Never commit `codegraph.db`, sockets, logs, or PID files.
+- When the index exists, use `codegraph_codegraph_explore` (or `codegraph explore`) before grep/find or reading files when locating or understanding code. Pass the repository path as `projectPath` when the server has no default project.
+- Run `codegraph init` only when the user explicitly asks; do not create or replace the index on your own. Use `codegraph sync` as the fallback for stale indexes and never let it change tracked files.
+
+## Comment Policy
+
+- Source code uses the minimal comment policy in `.agents/rules/comment.md`: default to no comment, only a short single-line `//` comment above a statement when it explains a non-obvious why, and no doc comments, block comments, banners, or comments in manifests, build scripts, shell scripts, JSON, YAML, or Markdown.
+- Vendored sources under `vendor/` contain no comments.
+
+## Rule Loading
+
+Read the rules that apply before changing files:
+
+- `.agents/rules/codegraph.md` before exploring or indexing the repository with CodeGraph.
+- `.agents/rules/code-style.md` before writing or changing source code.
+- `.agents/rules/dependencies.md` before adding, replacing, or removing a dependency or third-party library.
+- `.agents/rules/defensive-programming.md` before writing or changing production or test code.
+- `.agents/rules/error-handling.md` before changing error handling or FFI boundaries.
+- `.agents/rules/security.md` before changing TLS, FFI, system tuning, or input validation code.
+- `.agents/rules/encryption.md` before changing TLS, certificate handling, or cryptographic code.
+- `.agents/rules/authentication-session.md` before changing transport session state or adding identity handling.
+- `.agents/rules/api-routing.md` before changing public crate APIs, Tauri actions, vendor ABI, or URL handling.
+- `.agents/rules/web.md` before changing HTTP client behavior or the Tauri/frontend boundary.
+- `.agents/rules/database.md` before changing caches, snapshots, or storage behavior.
+- `.agents/rules/frontend-ui.md` before changing frontend UI code.
+- `.agents/rules/testing.md` before adding or changing tests.
+- `.agents/rules/comment.md` before adding, changing, or reviewing comments.
+- `.agents/rules/logging.md` before adding or changing log statements.
+- `.agents/rules/changelog.md` before changing changelog files or release notes.
+- `.agents/rules/commit.md` before staging or committing.
+- `.agents/rules/release.md` before changing versions or release metadata.
+- `.agents/rules/pull-request.md` before drafting or creating a pull request.
+
+Rules are mandatory. When a nested `AGENTS.md` gives more specific instructions, follow it within that directory.
+
+## Workflow
+
+- Inspect existing code and tests before adding abstractions or dependencies.
+- Keep changes scoped; do not reformat or refactor untouched code unless the task explicitly requests a repository-wide cleanup.
+- After completing a change, run `bash scripts/verify-all.sh` and report the task as done only when it passes. Skip it only when the user explicitly waives testing for that task. If verification cannot run, say so and do not report the task as complete.
+- Use the `review` skill for code reviews and pre-commit quality gates.
+- Use the `commit` skill only when the user explicitly asks to commit.
+- Commit on a dedicated feature branch using the format in `.agents/rules/commit.md`; never commit frontend files together with backend or core changes unless the task explicitly includes both.
+- Merge pull requests with rebase (or squash) so `main` stays linear; never create merge commits. Follow `.agents/rules/pull-request.md`.
