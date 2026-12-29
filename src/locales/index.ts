@@ -1,0 +1,73 @@
+import { LOCALE, LOCALE_STORAGE_KEY } from '@/constant';
+import { useCallback, useSyncExternalStore } from 'react';
+
+import enUS from './en-US/en-US';
+import zhCN from './zh-CN/zh-CN';
+
+export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
+
+export type MessageKey = keyof typeof zhCN;
+
+export type MessageParams = Record<string, string | number>;
+
+const messages: Record<Locale, Record<MessageKey, string>> = {
+  [LOCALE.ZH_CN]: zhCN,
+  [LOCALE.EN_US]: enUS,
+};
+
+function detectLocale(): Locale {
+  if (typeof window === 'undefined') {
+    return LOCALE.ZH_CN;
+  }
+  const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+  if (saved === LOCALE.ZH_CN || saved === LOCALE.EN_US) {
+    return saved;
+  }
+  return window.navigator.language.toLowerCase().startsWith('zh') ? LOCALE.ZH_CN : LOCALE.EN_US;
+}
+
+function interpolate(template: string, params?: MessageParams): string {
+  if (!params) {
+    return template;
+  }
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
+    name in params ? String(params[name]) : placeholder,
+  );
+}
+
+let currentLocale: Locale = detectLocale();
+
+const listeners = new Set<() => void>();
+
+export function getLocale(): Locale {
+  return currentLocale;
+}
+
+export function setLocale(locale: Locale): void {
+  if (locale === currentLocale) {
+    return;
+  }
+  currentLocale = locale;
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  document.documentElement.lang = locale;
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribe, getLocale, getLocale);
+}
+
+export function useTranslation(): (key: MessageKey, params?: MessageParams) => string {
+  const locale = useLocale();
+  return useCallback(
+    (key: MessageKey, params?: MessageParams) => interpolate(messages[locale][key], params),
+    [locale],
+  );
+}

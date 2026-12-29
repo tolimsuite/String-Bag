@@ -1,0 +1,43 @@
+export default {
+  'app.language.switch': 'Switch language',
+  'error.generalTitle': 'Page error',
+  'error.generalDescription': 'The page failed to render. Refresh and try again.',
+  'menu.home': 'Home',
+  'pages.home.title': 'Overview',
+  'pages.home.subTitle': 'String-Bag local network acceleration console',
+  'pages.home.badge': 'Tauri 2 · Umi Max · Ant Design 6',
+  'pages.home.stats.commands': 'Tauri commands',
+  'pages.home.stats.modules': 'Backend modules',
+  'pages.home.stats.languages': 'Core languages',
+  'pages.home.stats.languages.suffix': 'langs',
+  'pages.home.stats.vendors': 'Vendor packages',
+  'pages.home.stats.vendors.suffix': 'pkgs',
+  'pages.home.runtime.title': 'Backend runtime',
+  'pages.home.runtime.refresh': 'Refresh',
+  'pages.home.runtime.unavailable.title': 'Backend unavailable',
+  'pages.home.runtime.unavailable.browser':
+    'Running in browser preview without the Tauri runtime. Start the desktop app with bun run tauri dev to load Rust backend information.',
+  'pages.home.runtime.version': 'App version',
+  'pages.home.runtime.platform': 'Platform',
+  'pages.home.runtime.supported': 'Supported',
+  'pages.home.runtime.unsupported': 'Unsupported',
+  'pages.home.runtime.vendor': 'Vendor versions',
+  'pages.home.stack.title': 'Frontend stack',
+  'pages.home.stack.description':
+    'Routing, layout, state and requests are provided by Umi Max, components and theming by Ant Design 6, package management by Bun, and the desktop shell by Tauri 2.',
+  'pages.home.modules.title': 'Backend modules',
+  'pages.home.modules.count': '{count} commands',
+  'pages.home.modules.system.desc': 'Runtime and platform overview',
+  'pages.home.modules.vendor.desc': 'Versions, self-checks and demos for the three vendor packages',
+  'pages.home.modules.tuning.desc': 'System tunables, snapshots and profile application',
+  'pages.home.modules.diagnostics.desc':
+    'TCP probe, loopback throughput, gateway and DNS diagnostics',
+  'pages.home.modules.algorithm.desc':
+    'RTT / bandwidth estimation, adaptive window, DRR and more',
+  'pages.home.modules.qos.desc': 'Pacers, priorities, shared and adaptive scheduling',
+  'pages.home.modules.data.desc': 'Compression, coalescing and cache demos',
+  'pages.home.modules.network.desc':
+    'URL parsing, HTTP requests, connection pool and TLS info',
+  'pages.home.modules.kcp.desc': 'KCP echo demo',
+  'pages.home.modules.transport.desc': 'Socket demo',
+};
