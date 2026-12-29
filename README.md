@@ -19,7 +19,8 @@ String-Bag/
 │     └─ src/{lib.rs,congestion/,kcp/,quic/,transport/}
 ├─ core/                    # Tauri 2 后端（Rust）
 ├─ src/                     # 前端（Umi Max + Ant Design 6）
-│  ├─ modules/home/         # 业务模块（index / components / hooks / model / requests / style）
+│  ├─ modules/overview/     # 概览模块（index / components / hooks / model / requests / style）
+│  ├─ modules/requests/     # 请求模块（连接 / DNS 活动列表、概览与详情）
 │  ├─ layouts/              # 布局（basic-layout / menu / style）
 │  ├─ components/           # 公共组件（locale-switch 等）
 │  ├─ constant/             # 全局常量与枚举
@@ -43,7 +44,7 @@ String-Bag/
 | `vendor/trochilus` | C++17 | brynet 回环回显 + xtcp 全部源文件（30 个 `.cpp`，真实握手/收发自检） | 供 `hive::vendor::trochilus` 调用 |
 | `vendor/queen` | Rust | `congestion`、`kcp`、`kcp_io`、`kcp2_std`、`kcp2_embassy`、tquic/quiche 纯 Rust 模块（ranges/window/timer_queue、minmax/buffers/flowcontrol/rand） | 供 `hive`、`connectx` 直接依赖；其余 tquic/quiche 完整栈源码保留在 `src/quic` |
 
-`core/`（Tauri 后端）通过 `actions/` 下的 10 个模块（system、vendor、tuning、diagnostics、algorithm、qos、data、network、kcp、transport）暴露 58 个 Tauri 命令，覆盖 `hive` 与 `connectx` 的全部功能，并调用三个 vendor 包的自检。
+`core/`（Tauri 后端）通过 `actions/` 下的 12 个模块（system、overview、acceleration、vendor、tuning、diagnostics、algorithm、qos、data、network、kcp、transport）暴露 61 个 Tauri 命令，覆盖 `hive` 与 `connectx` 的全部功能，并调用三个 vendor 包的自检。`overview_snapshot` 汇总本应用进程内存、系统网络计数器、本地 IP、运行时长以及最近的 HTTP / DNS 活动。`start_acceleration` 先采集调优快照再应用默认调优方案并启动优化线程：加速期间每 2 秒循环执行 vendor 自检、diagnostics 回环探测/吞吐、algorithm（RTT/带宽/自适应控制）、qos、data（gzip 压缩往返）、network、kcp、transport 自检与演示，并根据延迟压力在 `throughput` 与 `low_latency` 调优方案之间自动切换；`stop_acceleration` 停止线程并按快照回滚。macOS 非 root 时，应用/回滚 TCP sysctl 参数会先校验参数，再把写入合并成一次 `sysctl -w` 并通过 `osascript` 的 `with administrator privileges` 请求管理员授权，写入后校验实际值；后台自动切换方案不会弹授权框，而是跳过并记录 `last_error`。
 
 - `hive` 通过 `build.rs`（`cc` crate）编译链接 `vendor/nest`（C）与 `vendor/trochilus`（C++），并依赖 `vendor/queen`（Rust）；对外提供 `hive::vendor::{nest,trochilus,queen}` 与 `hive::transport::kcp`。
 - `connectx` 直接依赖 `vendor/queen`（`algo::vendor_cc` 统一封装 Reno/Cubic/BBR），并通过 `hive` 调用 `vendor/nest`（KCP）与 `vendor/trochilus`（C++ 回环）；`connectx::vendor::self_check()` 对三个 vendor 包做实际功能自检。
