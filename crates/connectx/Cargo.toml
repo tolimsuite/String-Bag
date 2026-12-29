@@ -1,0 +1,18 @@
+[package]
+name = "connectx"
+version = "0.1.0"
+edition = "2024"
+description = "String-Bag 连接引擎：Happy Eyeballs、连接池、预连接、HTTP/1.1 keep-alive、压缩、请求合并与缓存"
+license = "MIT"
+
+[dependencies]
+flate2 = "1"
+hive = { path = "../hive" }
+queen = { path = "../../vendor/queen" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+webpki-roots = "1"
+
+[dev-dependencies]
+rcgen = "0.14"
