@@ -101,7 +101,33 @@ fn process_total_bytes() -> Option<u64> {
     None
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+fn process_total_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: counters is writable with cb initialized and GetCurrentProcess returns a valid pseudo-handle.
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut counters,
+            std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let total = counters.WorkingSetSize as u64;
+    (total > 0).then_some(total)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn process_total_bytes() -> Option<u64> {
     None
 }
@@ -202,7 +228,50 @@ pub fn system_traffic_impl() -> Option<TrafficCounters> {
     })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+pub fn system_traffic_impl() -> Option<TrafficCounters> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
+    };
+
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    // SAFETY: GetIfTable2 writes an allocated table pointer to the out-pointer on success.
+    let status = unsafe { GetIfTable2(&mut table) };
+    if status != 0 || table.is_null() {
+        if !table.is_null() {
+            // SAFETY: the table pointer was allocated by GetIfTable2 and is freed exactly once.
+            unsafe { FreeMibTable(table.cast::<std::ffi::c_void>()) };
+        }
+        return None;
+    }
+    // SAFETY: GetIfTable2 returned a valid table with NumEntries initialized rows.
+    let table_ref = unsafe { &*table };
+    // SAFETY: the table's flexible array holds NumEntries initialized MIB_IF_ROW2 rows.
+    let rows = unsafe {
+        std::slice::from_raw_parts(table_ref.Table.as_ptr(), table_ref.NumEntries as usize)
+    };
+    let mut received_bytes = 0u64;
+    let mut transmitted_bytes = 0u64;
+    for row in rows {
+        if row.Type == IF_TYPE_SOFTWARE_LOOPBACK {
+            continue;
+        }
+        let description = String::from_utf16_lossy(&row.Description).to_ascii_lowercase();
+        if description.contains("loopback") {
+            continue;
+        }
+        received_bytes = received_bytes.saturating_add(row.InOctets);
+        transmitted_bytes = transmitted_bytes.saturating_add(row.OutOctets);
+    }
+    // SAFETY: the table pointer was allocated by GetIfTable2 and has not been freed yet.
+    unsafe { FreeMibTable(table.cast::<std::ffi::c_void>()) };
+    Some(TrafficCounters {
+        received_bytes,
+        transmitted_bytes,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn system_traffic_impl() -> Option<TrafficCounters> {
     None
 }
@@ -268,7 +337,11 @@ mod tests {
     #[test]
     fn process_memory_reports_live_usage() {
         let memory = process_memory_impl();
-        if cfg!(any(target_os = "macos", target_os = "linux")) {
+        if cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        )) {
             assert!(memory.total_bytes > 0);
             assert!(memory.kernel_bytes > 0);
         }
@@ -278,7 +351,11 @@ mod tests {
     #[test]
     fn system_traffic_is_available_on_supported_platforms() {
         let traffic = system_traffic_impl();
-        if cfg!(any(target_os = "macos", target_os = "linux")) {
+        if cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        )) {
             assert!(traffic.is_some());
         }
         if let Some(traffic) = &traffic {

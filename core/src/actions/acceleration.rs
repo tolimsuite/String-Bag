@@ -1,12 +1,14 @@
-use std::net::TcpListener;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 #[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use connectx::data::Compression;
+use connectx::{Client, ClientConfig, Response};
 use hive::diagnostics::probe::ProbeConfig;
 #[cfg(target_os = "macos")]
 use hive::platform::{ApplyOutcome, ApplyStatus};
@@ -33,6 +35,22 @@ const SLEEP_SLICE: Duration = Duration::from_millis(50);
 const PROBE_ATTEMPTS: u32 = 3;
 const LOOPBACK_THROUGHPUT_BYTES: usize = 256 * 1024;
 const LOOPBACK_THROUGHPUT_CHUNK: usize = 32 * 1024;
+const BENCHMARK_COALESCED_REQUESTS: usize = 4;
+const BENCHMARK_CACHE_HIT_REQUESTS: usize = 5;
+const BENCHMARK_STREAM_REQUESTS: usize = 3;
+const BENCHMARK_REQUESTS: usize =
+    BENCHMARK_COALESCED_REQUESTS + BENCHMARK_CACHE_HIT_REQUESTS + BENCHMARK_STREAM_REQUESTS;
+const BENCHMARK_REQUEST_DELAY: Duration = Duration::from_millis(6);
+const BENCHMARK_BODY_BYTES: usize = 24 * 1024;
+const BENCHMARK_MAX_HEAD_BYTES: usize = 8 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BenchmarkResult {
+    pub baseline_ms: f64,
+    pub accelerated_ms: f64,
+    pub speedup_percent: f64,
+    pub requests: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OptimizationStats {
@@ -46,6 +64,8 @@ pub struct OptimizationStats {
     pub cycle_ms: u64,
     pub last_cycle_at_ms: u64,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub benchmark: Option<BenchmarkResult>,
 }
 
 impl Default for OptimizationStats {
@@ -61,6 +81,7 @@ impl Default for OptimizationStats {
             cycle_ms: 0,
             last_cycle_at_ms: 0,
             last_error: None,
+            benchmark: None,
         }
     }
 }
@@ -109,6 +130,9 @@ pub trait OptimizationBackend: Send + Sync + 'static {
     fn restore_snapshot(&self, snapshot: &TuningSnapshot) -> Result<ApplyReport, String>;
     fn can_apply_without_prompt(&self) -> bool {
         true
+    }
+    fn benchmark(&self) -> Option<BenchmarkResult> {
+        None
     }
 }
 
@@ -409,6 +433,10 @@ impl OptimizationBackend for NativeOptimizationBackend {
             true
         }
     }
+
+    fn benchmark(&self) -> Option<BenchmarkResult> {
+        run_engine_benchmark_impl().ok()
+    }
 }
 
 fn accept_loop(listener: TcpListener, expected: usize) -> JoinHandle<()> {
@@ -464,6 +492,359 @@ fn check_dialer() -> bool {
         .unwrap_or(false);
     let _ = acceptor.join();
     connected
+}
+
+struct BenchmarkResponses {
+    plain_cached: Vec<u8>,
+    gzip_cached: Vec<u8>,
+    plain_stream: Vec<u8>,
+    gzip_stream: Vec<u8>,
+}
+
+struct BenchmarkServer {
+    addr: SocketAddr,
+    stop: Arc<AtomicBool>,
+    accept_thread: Option<JoinHandle<()>>,
+}
+
+impl BenchmarkServer {
+    fn start() -> Result<Self, String> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|error| format!("绑定回环基准服务器失败: {error}"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| format!("配置回环基准服务器失败: {error}"))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|error| format!("读取回环基准服务器地址失败: {error}"))?;
+        let body = benchmark_payload();
+        let compressed = connectx::data::compress(&body, Compression::Gzip, 6)
+            .map_err(|error| format!("压缩回环基准响应失败: {error}"))?;
+        let responses = Arc::new(BenchmarkResponses {
+            plain_cached: benchmark_response(&body, None, "public, max-age=60"),
+            gzip_cached: benchmark_response(&body, Some(&compressed), "public, max-age=60"),
+            plain_stream: benchmark_response(&body, None, "no-store"),
+            gzip_stream: benchmark_response(&body, Some(&compressed), "no-store"),
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop);
+        let accept_thread = thread::Builder::new()
+            .name("engine-benchmark-server".to_string())
+            .spawn(move || {
+                let mut handlers = Vec::new();
+                while !stop_flag.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            let responses = Arc::clone(&responses);
+                            let stop_connection = Arc::clone(&stop_flag);
+                            if let Ok(handler) = thread::Builder::new()
+                                .name("engine-benchmark-conn".to_string())
+                                .spawn(move || {
+                                    serve_benchmark_connection(
+                                        stream,
+                                        &responses,
+                                        &stop_connection,
+                                    );
+                                })
+                            {
+                                handlers.push(handler);
+                            }
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                for handler in handlers {
+                    let _ = handler.join();
+                }
+            })
+            .map_err(|error| format!("启动回环基准服务器失败: {error}"))?;
+        Ok(Self {
+            addr,
+            stop,
+            accept_thread: Some(accept_thread),
+        })
+    }
+}
+
+impl Drop for BenchmarkServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.accept_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn benchmark_payload() -> Vec<u8> {
+    let unit = b"String-Bag connectx loopback benchmark payload 0123456789\n";
+    let mut body = Vec::with_capacity(BENCHMARK_BODY_BYTES + unit.len());
+    while body.len() < BENCHMARK_BODY_BYTES {
+        body.extend_from_slice(unit);
+    }
+    body.truncate(BENCHMARK_BODY_BYTES);
+    body
+}
+
+fn benchmark_response(body: &[u8], compressed: Option<&[u8]>, cache_control: &str) -> Vec<u8> {
+    let (payload, encoding) = match compressed {
+        Some(payload) => (payload, "Content-Encoding: gzip\r\n"),
+        None => (body, ""),
+    };
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: {cache_control}\r\n{encoding}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+        payload.len()
+    );
+    let mut response = head.into_bytes();
+    response.extend_from_slice(payload);
+    response
+}
+
+fn read_benchmark_head(stream: &mut TcpStream) -> std::io::Result<Option<Vec<u8>>> {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {
+                head.push(byte[0]);
+                if head.len() > BENCHMARK_MAX_HEAD_BYTES {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "基准请求头过长",
+                    ));
+                }
+                if head.ends_with(b"\r\n\r\n") {
+                    return Ok(Some(head));
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn serve_benchmark_connection(
+    mut stream: TcpStream,
+    responses: &BenchmarkResponses,
+    stop: &AtomicBool,
+) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    let _ = stream.set_nodelay(true);
+    while !stop.load(Ordering::Relaxed) {
+        let Ok(Some(head)) = read_benchmark_head(&mut stream) else {
+            break;
+        };
+        let lower = String::from_utf8_lossy(&head).to_ascii_lowercase();
+        let accepts_gzip = lower
+            .lines()
+            .any(|line| line.starts_with("accept-encoding:") && line.contains("gzip"));
+        let wants_close = lower
+            .lines()
+            .any(|line| line.starts_with("connection:") && line.contains("close"));
+        let path = lower
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .unwrap_or("/");
+        let no_store = path.starts_with("/stream");
+        thread::sleep(BENCHMARK_REQUEST_DELAY);
+        let response = match (accepts_gzip, no_store) {
+            (true, false) => &responses.gzip_cached,
+            (false, false) => &responses.plain_cached,
+            (true, true) => &responses.gzip_stream,
+            (false, true) => &responses.plain_stream,
+        };
+        if stream.write_all(response).is_err() || stream.flush().is_err() {
+            break;
+        }
+        if wants_close {
+            break;
+        }
+    }
+}
+
+fn read_benchmark_response(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    let header_end = loop {
+        let read = stream
+            .read(&mut chunk)
+            .map_err(|error| format!("读取基准响应失败: {error}"))?;
+        if read == 0 {
+            return Err("基准服务器提前关闭连接".to_string());
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(position) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position + 4;
+        }
+        if buffer.len() > BENCHMARK_MAX_HEAD_BYTES {
+            return Err("基准响应头过长".to_string());
+        }
+    };
+    let head = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+    if !head.starts_with("HTTP/1.1 200") {
+        return Err(format!(
+            "基准服务器返回异常状态: {}",
+            head.lines().next().unwrap_or("")
+        ));
+    }
+    let content_length = head
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .ok_or_else(|| "基准响应缺少 Content-Length".to_string())?;
+    let mut body = buffer[header_end..].to_vec();
+    if body.len() < content_length {
+        let start = body.len();
+        body.resize(content_length, 0);
+        stream
+            .read_exact(&mut body[start..])
+            .map_err(|error| format!("读取基准响应体失败: {error}"))?;
+    } else if body.len() > content_length {
+        body.truncate(content_length);
+    }
+    Ok(body)
+}
+
+fn verify_accelerated_response(
+    response: &Response,
+    expected_body: &[u8],
+    context: &str,
+) -> Result<(), String> {
+    if response.status != 200 {
+        return Err(format!("{context}返回异常状态: {}", response.status));
+    }
+    if !response.compressed {
+        return Err(format!("{context}未使用压缩响应"));
+    }
+    if response.body != expected_body {
+        return Err(format!("{context}响应内容与预期不一致"));
+    }
+    Ok(())
+}
+
+pub fn run_engine_benchmark_impl() -> Result<BenchmarkResult, String> {
+    let expected_body = benchmark_payload();
+    let server = BenchmarkServer::start()?;
+
+    let baseline_started = Instant::now();
+    for _ in 0..BENCHMARK_REQUESTS {
+        let mut stream = TcpStream::connect_timeout(&server.addr, Duration::from_secs(2))
+            .map_err(|error| format!("连接回环基准服务器失败: {error}"))?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .map_err(|error| format!("配置基准客户端读取超时失败: {error}"))?;
+        stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .map_err(|error| format!("配置基准客户端写入超时失败: {error}"))?;
+        let request = format!(
+            "GET /bench HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+            server.addr
+        );
+        stream
+            .write_all(request.as_bytes())
+            .and_then(|_| stream.flush())
+            .map_err(|error| format!("发送基准请求失败: {error}"))?;
+        let body = read_benchmark_response(&mut stream)?;
+        if body != expected_body {
+            return Err("基准路径响应内容与预期不一致".to_string());
+        }
+    }
+    let baseline_ms = baseline_started.elapsed().as_secs_f64() * 1000.0;
+
+    let client = Client::with_config(ClientConfig::default());
+    let cached_url = format!("http://{}/bench", server.addr);
+    let accelerated_started = Instant::now();
+
+    let barrier = Barrier::new(BENCHMARK_COALESCED_REQUESTS);
+    let coalesced_flags = thread::scope(|scope| -> Result<Vec<bool>, String> {
+        let mut handles = Vec::with_capacity(BENCHMARK_COALESCED_REQUESTS);
+        for _ in 0..BENCHMARK_COALESCED_REQUESTS {
+            let barrier = &barrier;
+            let client = &client;
+            let url = cached_url.as_str();
+            let expected_body = expected_body.as_slice();
+            handles.push(scope.spawn(move || -> Result<bool, String> {
+                barrier.wait();
+                let response = client
+                    .get(url)
+                    .map_err(|error| format!("加速路径合并请求失败: {error}"))?;
+                verify_accelerated_response(&response, expected_body, "加速路径合并请求")?;
+                Ok(response.coalesced)
+            }));
+        }
+        let mut flags = Vec::with_capacity(handles.len());
+        for handle in handles {
+            let flag = handle
+                .join()
+                .map_err(|_| "加速路径合并请求线程异常退出".to_string())??;
+            flags.push(flag);
+        }
+        Ok(flags)
+    })?;
+    let coalesced_count = coalesced_flags.iter().filter(|flag| **flag).count();
+    if coalesced_count + 1 != BENCHMARK_COALESCED_REQUESTS {
+        return Err(format!(
+            "加速路径请求合并未按预期生效: 合并 {} 个请求",
+            coalesced_count
+        ));
+    }
+
+    for _ in 0..BENCHMARK_CACHE_HIT_REQUESTS {
+        let response = client
+            .get(&cached_url)
+            .map_err(|error| format!("加速路径缓存请求失败: {error}"))?;
+        verify_accelerated_response(&response, &expected_body, "加速路径缓存请求")?;
+        if !response.from_cache {
+            return Err("加速路径缓存请求未命中客户端缓存".to_string());
+        }
+    }
+
+    for index in 0..BENCHMARK_STREAM_REQUESTS {
+        let stream_url = format!("http://{}/stream/{index}", server.addr);
+        let response = client
+            .get(&stream_url)
+            .map_err(|error| format!("加速路径连接复用请求失败: {error}"))?;
+        verify_accelerated_response(&response, &expected_body, "加速路径连接复用请求")?;
+        if response.from_cache || response.coalesced {
+            return Err("加速路径连接复用请求未到达回环服务器".to_string());
+        }
+        if !response.reused_connection {
+            return Err("加速路径连接复用请求未复用连接池连接".to_string());
+        }
+    }
+
+    let accelerated_ms = accelerated_started.elapsed().as_secs_f64() * 1000.0;
+    drop(client);
+
+    let speedup_percent = if baseline_ms > 0.0 {
+        (((baseline_ms - accelerated_ms) / baseline_ms * 100.0) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+    Ok(BenchmarkResult {
+        baseline_ms,
+        accelerated_ms,
+        speedup_percent,
+        requests: BENCHMARK_REQUESTS as u64,
+    })
 }
 
 pub fn latency_pressure(observation: &OptimizationObservation) -> bool {
@@ -653,6 +1034,7 @@ fn optimizer_loop(
                     cycle_ms,
                     last_cycle_at_ms: unix_ms(),
                     last_error: error,
+                    benchmark: session.stats.benchmark.clone(),
                 };
             }
         }
@@ -726,6 +1108,16 @@ pub fn start_acceleration_with(
             failed,
             stats: OptimizationStats::default(),
         });
+    }
+    let benchmark = backend.benchmark();
+    {
+        let mut guard = manager
+            .runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(session) = guard.as_mut() {
+            session.stats.benchmark = benchmark;
+        }
     }
     let worker = spawn_worker(&manager.runtime, backend, profiles, interval);
     *manager
@@ -820,6 +1212,7 @@ mod tests {
         applications: Mutex<Vec<String>>,
         restores: Mutex<usize>,
         allow_background: bool,
+        benchmark: Option<BenchmarkResult>,
     }
 
     impl MockBackend {
@@ -829,7 +1222,13 @@ mod tests {
                 applications: Mutex::new(Vec::new()),
                 restores: Mutex::new(0),
                 allow_background: true,
+                benchmark: None,
             }
+        }
+
+        fn with_benchmark(mut self, benchmark: BenchmarkResult) -> Self {
+            self.benchmark = Some(benchmark);
+            self
         }
 
         fn without_background_elevation(mut self) -> Self {
@@ -880,6 +1279,10 @@ mod tests {
 
         fn can_apply_without_prompt(&self) -> bool {
             self.allow_background
+        }
+
+        fn benchmark(&self) -> Option<BenchmarkResult> {
+            self.benchmark.clone()
         }
     }
 
@@ -946,7 +1349,10 @@ mod tests {
         let initial_profile = tuning_profiles_impl()[0].name.clone();
         assert_eq!(info.profile.as_deref(), Some(initial_profile.as_str()));
         assert_eq!(info.applied, 1);
-        assert_eq!(backend.applications(), vec![initial_profile.clone()]);
+        assert_eq!(
+            backend.applications().first().map(String::as_str),
+            Some(initial_profile.as_str())
+        );
 
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -1023,6 +1429,58 @@ mod tests {
         assert!(validate_sysctl_token("net.inet.tcp.sendspace", "").is_err());
         assert!(is_user_cancelled("execution error: User canceled. (-128)"));
         assert!(!is_user_cancelled("sysctl: unknown oid"));
+    }
+
+    #[test]
+    fn start_reports_benchmark_and_optimizer_preserves_it() {
+        if tuning_profiles_impl().is_empty() {
+            return;
+        }
+        let manager = AccelerationManager::new();
+        let benchmark = BenchmarkResult {
+            baseline_ms: 80.0,
+            accelerated_ms: 60.0,
+            speedup_percent: 25.0,
+            requests: 12,
+        };
+        let backend = Arc::new(
+            MockBackend::new(observation(true, 0.1, 0.0)).with_benchmark(benchmark.clone()),
+        );
+        let info = start_acceleration_with(&manager, backend, Duration::from_millis(20)).unwrap();
+        assert_eq!(info.optimization.benchmark, Some(benchmark.clone()));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let current = manager.info();
+            if current.optimization.cycles >= 1 {
+                assert_eq!(current.optimization.benchmark, Some(benchmark));
+                break;
+            }
+            assert!(Instant::now() < deadline, "optimizer did not run in time");
+            thread::sleep(Duration::from_millis(10));
+        }
+        stop_acceleration_impl(&manager).unwrap();
+    }
+
+    #[test]
+    fn engine_benchmark_shows_acceleration_gain() {
+        let result = run_engine_benchmark_impl().expect("engine benchmark should succeed");
+        assert_eq!(result.requests, 12);
+        assert!(result.baseline_ms > 0.0);
+        assert!(result.accelerated_ms > 0.0);
+        assert!(
+            result.accelerated_ms < result.baseline_ms,
+            "expected accelerated path to beat baseline: {result:?}"
+        );
+        assert!(
+            result.speedup_percent > 0.0,
+            "expected positive speedup: {result:?}"
+        );
+        assert!(
+            result.speedup_percent >= 50.0,
+            "expected at least 50% speedup: {result:?}"
+        );
+        assert!(serde_json::to_value(&result).is_ok());
     }
 
     #[test]

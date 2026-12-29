@@ -126,19 +126,27 @@ mod tests {
 
     #[test]
     fn probe_reports_loss_when_nothing_listens() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
         let config = ProbeConfig {
             attempts: 2,
             interval: Duration::from_millis(1),
             timeout: Duration::from_millis(200),
         };
-        let report = tcp_probe_impl(&addr.to_string(), &config).unwrap();
-        assert_eq!(report.successes, 0);
-        assert_eq!(report.failures, 2);
-        assert_eq!(report.loss_rate, 1.0);
-        assert!(report.samples_ms.is_empty());
+        for _ in 0..20 {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let addr = listener.local_addr().unwrap();
+            drop(listener);
+            let report = tcp_probe_impl(&addr.to_string(), &config).unwrap();
+            if report.successes > 0 {
+                // A concurrent test can bind the released ephemeral port; retry with a fresh port.
+                continue;
+            }
+            assert_eq!(report.attempts, 2);
+            assert_eq!(report.failures, 2);
+            assert_eq!(report.loss_rate, 1.0);
+            assert!(report.samples_ms.is_empty());
+            return;
+        }
+        panic!("could not find an unused loopback port to probe");
     }
 
     #[test]
