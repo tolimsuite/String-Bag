@@ -1,0 +1,215 @@
+
+
+
+
+
+
+use std::cmp;
+use std::time::Duration;
+use std::time::Instant;
+
+use super::Acked;
+
+
+const MIN_RTT_THRESH: Duration = Duration::from_millis(4);
+
+const MAX_RTT_THRESH: Duration = Duration::from_millis(16);
+
+pub const N_RTT_SAMPLE: usize = 8;
+
+pub const CSS_GROWTH_DIVISOR: usize = 4;
+
+pub const CSS_ROUNDS: usize = 5;
+
+#[derive(Default)]
+pub struct Hystart {
+    enabled: bool,
+
+    window_end: Option<u64>,
+
+    last_round_min_rtt: Duration,
+
+    current_round_min_rtt: Duration,
+
+    css_baseline_min_rtt: Duration,
+
+    rtt_sample_count: usize,
+
+    css_start_time: Option<Instant>,
+
+    css_round_count: usize,
+}
+
+impl std::fmt::Debug for Hystart {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "window_end={:?} ", self.window_end)?;
+        write!(f, "last_round_min_rtt={:?} ", self.last_round_min_rtt)?;
+        write!(f, "current_round_min_rtt={:?} ", self.current_round_min_rtt)?;
+        write!(f, "css_baseline_min_rtt={:?} ", self.css_baseline_min_rtt)?;
+        write!(f, "rtt_sample_count={:?} ", self.rtt_sample_count)?;
+        write!(f, "css_start_time={:?} ", self.css_start_time)?;
+        write!(f, "css_round_count={:?}", self.css_round_count)?;
+
+        Ok(())
+    }
+}
+
+impl Hystart {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+
+            last_round_min_rtt: Duration::MAX,
+
+            current_round_min_rtt: Duration::MAX,
+
+            css_baseline_min_rtt: Duration::MAX,
+
+            ..Default::default()
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn css_start_time(&self) -> Option<Instant> {
+        self.css_start_time
+    }
+
+    pub fn in_css(&self) -> bool {
+        self.enabled && self.css_start_time().is_some()
+    }
+
+    pub fn start_round(&mut self, pkt_num: u64) {
+        if self.window_end.is_none() {
+            self.window_end = Some(pkt_num);
+
+            self.last_round_min_rtt = self.current_round_min_rtt;
+
+            self.current_round_min_rtt = Duration::MAX;
+
+            self.rtt_sample_count = 0;
+        }
+    }
+
+
+    pub fn on_packet_acked(
+        &mut self, packet: &Acked, rtt: Duration, now: Instant,
+    ) -> bool {
+        if !self.enabled {
+            return false;
+        }
+
+        self.current_round_min_rtt = cmp::min(self.current_round_min_rtt, rtt);
+
+        self.rtt_sample_count += 1;
+
+
+        if self.css_start_time().is_none() {
+            if self.rtt_sample_count >= N_RTT_SAMPLE &&
+                self.current_round_min_rtt != Duration::MAX &&
+                self.last_round_min_rtt != Duration::MAX
+            {
+
+
+                let rtt_thresh =
+                    cmp::max(self.last_round_min_rtt / 8, MIN_RTT_THRESH);
+                let rtt_thresh = cmp::min(rtt_thresh, MAX_RTT_THRESH);
+
+
+                if self.current_round_min_rtt >=
+                    self.last_round_min_rtt.saturating_add(rtt_thresh)
+                {
+                    self.css_baseline_min_rtt = self.current_round_min_rtt;
+                    self.css_start_time = Some(now);
+                }
+            }
+        } else {
+
+            if self.rtt_sample_count >= N_RTT_SAMPLE {
+                self.rtt_sample_count = 0;
+
+                if self.current_round_min_rtt < self.css_baseline_min_rtt {
+                    self.css_baseline_min_rtt = Duration::MAX;
+
+
+                    self.css_start_time = None;
+                    self.css_round_count = 0;
+                }
+            }
+        }
+
+
+        if let Some(end_pkt_num) = self.window_end {
+            if packet.pkt_num >= end_pkt_num {
+
+                self.window_end = None;
+
+                if self.css_start_time().is_some() {
+                    self.css_round_count += 1;
+
+
+                    if self.css_round_count >= CSS_ROUNDS {
+                        self.css_round_count = 0;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+
+    pub fn css_cwnd_inc(&self, pkt_size: usize) -> usize {
+        pkt_size / CSS_GROWTH_DIVISOR
+    }
+
+
+    pub fn congestion_event(&mut self) {
+        self.window_end = None;
+        self.css_start_time = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_round() {
+        let mut hspp = Hystart::default();
+        let pkt_num = 100;
+
+        hspp.start_round(pkt_num);
+
+        assert_eq!(hspp.window_end, Some(pkt_num));
+        assert_eq!(hspp.current_round_min_rtt, Duration::MAX);
+    }
+
+    #[test]
+    fn css_cwnd_inc() {
+        let hspp = Hystart::default();
+        let datagram_size = 1200;
+
+        let css_cwnd_inc = hspp.css_cwnd_inc(datagram_size);
+
+        assert_eq!(datagram_size / CSS_GROWTH_DIVISOR, css_cwnd_inc);
+    }
+
+    #[test]
+    fn congestion_event() {
+        let mut hspp = Hystart::default();
+        let pkt_num = 100;
+
+        hspp.start_round(pkt_num);
+
+        assert_eq!(hspp.window_end, Some(pkt_num));
+
+
+        hspp.congestion_event();
+
+        assert_eq!(hspp.window_end, None);
+    }
+}
