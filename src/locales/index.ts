@@ -1,6 +1,8 @@
 import { LOCALE, LOCALE_STORAGE_KEY } from '@/constant';
 import configEnUS from '@/modules/config/locales/en-US';
 import configZhCN from '@/modules/config/locales/zh-CN';
+import deviceEnUS from '@/modules/device/locales/en-US';
+import deviceZhCN from '@/modules/device/locales/zh-CN';
 import toolsEnUS from '@/modules/tools/locales/en-US';
 import toolsZhCN from '@/modules/tools/locales/zh-CN';
 import trafficEnUS from '@/modules/traffic/locales/en-US';
@@ -14,6 +16,7 @@ export type Locale = (typeof LOCALE)[keyof typeof LOCALE];
 
 const zhCNMessages = {
   ...zhCN,
+  ...deviceZhCN,
   ...configZhCN,
   ...trafficZhCN,
   ...toolsZhCN,
@@ -27,6 +30,7 @@ const messages: Record<Locale, Record<MessageKey, string>> = {
   [LOCALE.ZH_CN]: zhCNMessages,
   [LOCALE.EN_US]: {
     ...enUS,
+    ...deviceEnUS,
     ...configEnUS,
     ...trafficEnUS,
     ...toolsEnUS,
