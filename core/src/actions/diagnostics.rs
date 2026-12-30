@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use tauri::State;
 
+use crate::actions::network::{enforce_domain, host_from_target};
 use crate::state::AppState;
 use hive::diagnostics::probe::{
     ProbeConfig, ProbeReport, ThroughputReport, connect_latency as hive_connect_latency,
@@ -38,11 +39,15 @@ pub fn connect_latency_impl(addr: &SocketAddr, timeout: Duration) -> Result<f64,
 
 #[tauri::command]
 pub fn tcp_probe(
+    state: State<'_, AppState>,
     target: String,
     attempts: Option<u32>,
     interval_ms: Option<u64>,
     timeout_ms: Option<u64>,
 ) -> Result<ProbeReport, String> {
+    if let Some(host) = host_from_target(&target) {
+        enforce_domain(&state, &host, "tcp_probe", None)?;
+    }
     let defaults = ProbeConfig::default();
     let config = ProbeConfig {
         attempts: attempts.unwrap_or(defaults.attempts),
@@ -75,6 +80,9 @@ pub fn default_gateway() -> Option<String> {
 
 #[tauri::command]
 pub fn resolve_target(state: State<'_, AppState>, target: String) -> Result<Vec<String>, String> {
+    if let Some(host) = host_from_target(&target) {
+        enforce_domain(&state, &host, "dns", None)?;
+    }
     let started = Instant::now();
     let result = resolve_target_impl(&target);
     state
@@ -178,5 +186,34 @@ mod tests {
     #[test]
     fn default_gateway_lookup_does_not_panic() {
         let _ = default_gateway_impl();
+    }
+
+    #[test]
+    fn probe_and_resolve_targets_respect_domain_policy() {
+        let temp = crate::actions::network::test_support::TempEndpoint::with_policy(
+            crate::actions::network::test_support::domain_policy(true, &["blocked.example"], &[]),
+        );
+        let state = temp.state();
+        let probe_host = host_from_target("blocked.example:443").expect("probe host");
+        let probe_error = enforce_domain(&state, &probe_host, "tcp_probe", None).unwrap_err();
+        assert!(
+            probe_error.contains("blocked.example"),
+            "unexpected error: {probe_error}"
+        );
+
+        let resolve_host =
+            host_from_target("https://sub.blocked.example/path").expect("target host");
+        let resolve_error = enforce_domain(&state, &resolve_host, "dns", None).unwrap_err();
+        assert!(
+            resolve_error.contains("blocked.example"),
+            "unexpected error: {resolve_error}"
+        );
+
+        let events = state.endpoint().recent_events();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].details["source"], "dns");
+        assert_eq!(events[0].details["host"], "sub.blocked.example");
+        assert_eq!(events[1].details["source"], "tcp_probe");
+        assert_eq!(events[1].details["host"], "blocked.example");
     }
 }

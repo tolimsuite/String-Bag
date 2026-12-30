@@ -166,6 +166,7 @@ pub struct AppState {
     pub client: Client,
     pub activity: ActivityLog,
     pub acceleration: AccelerationManager,
+    pub endpoint: endpoint::EndpointRuntime,
     pub started_at: Instant,
 }
 
@@ -175,10 +176,15 @@ impl AppState {
     }
 
     pub fn with_client(client: Client) -> Self {
+        Self::with_client_and_endpoint(client, endpoint::EndpointRuntime::open_default())
+    }
+
+    pub fn with_client_and_endpoint(client: Client, endpoint: endpoint::EndpointRuntime) -> Self {
         Self {
             client,
             activity: ActivityLog::new(),
             acceleration: AccelerationManager::new(),
+            endpoint,
             started_at: Instant::now(),
         }
     }
@@ -193,6 +199,10 @@ impl AppState {
 
     pub fn acceleration(&self) -> &AccelerationManager {
         &self.acceleration
+    }
+
+    pub fn endpoint(&self) -> &endpoint::EndpointRuntime {
+        &self.endpoint
     }
 
     pub fn uptime(&self) -> Duration {

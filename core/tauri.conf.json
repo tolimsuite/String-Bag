@@ -12,12 +12,14 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "String-Bag",
         "width": 1280,
         "height": 840,
         "minWidth": 1080,
         "minHeight": 720,
-        "center": true
+        "center": true,
+        "visible": false
       }
     ],
     "security": {

@@ -165,6 +165,61 @@ fn parse_scheme(scheme: &str) -> Result<Scheme, String> {
     }
 }
 
+fn normalize_host(host: &str) -> Option<String> {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || host.contains(|character: char| {
+            matches!(character, '/' | '\\' | '@' | '?' | '#') || character.is_whitespace()
+        })
+    {
+        return None;
+    }
+    Some(host)
+}
+
+pub(crate) fn host_from_url(url: &str) -> Option<String> {
+    HttpUrl::parse(url).ok().map(|parsed| parsed.host)
+}
+
+pub(crate) fn host_from_target(target: &str) -> Option<String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let host = &rest[..end];
+        let remainder = &rest[end + 1..];
+        if !remainder.is_empty() && !remainder.starts_with(':') {
+            return None;
+        }
+        return normalize_host(host);
+    }
+    if trimmed.contains("://") {
+        return host_from_url(trimmed);
+    }
+    if trimmed.matches(':').count() == 1 {
+        let (host, port) = trimmed.split_once(':')?;
+        if port.parse::<u16>().is_err() {
+            return None;
+        }
+        return normalize_host(host);
+    }
+    normalize_host(trimmed)
+}
+
+pub(crate) fn enforce_domain(
+    state: &AppState,
+    host: &str,
+    source: &str,
+    url: Option<&str>,
+) -> Result<(), String> {
+    state
+        .endpoint()
+        .check_domain_access(host, source, url)
+        .map_err(|blocked| blocked.message)
+}
+
 pub fn parse_url_impl(url: &str, join: Option<&str>) -> Result<UrlReport, String> {
     let parsed = HttpUrl::parse(url).map_err(|e| e.to_string())?;
     let joined = match join {
@@ -410,6 +465,9 @@ pub fn http_get(
     url: String,
     headers: Option<Vec<Header>>,
 ) -> Result<Response, String> {
+    if let Some(host) = host_from_url(&url) {
+        enforce_domain(&state, &host, "http", Some(&url))?;
+    }
     let started = Instant::now();
     let headers = headers.unwrap_or_default();
     let result = http_get_impl(state.client(), &url, &headers);
@@ -428,6 +486,9 @@ pub fn http_post(
     content_type: Option<String>,
     headers: Option<Vec<Header>>,
 ) -> Result<Response, String> {
+    if let Some(host) = host_from_url(&url) {
+        enforce_domain(&state, &host, "http", Some(&url))?;
+    }
     let started = Instant::now();
     let headers = headers.unwrap_or_default();
     let result = http_post_impl(
@@ -446,6 +507,9 @@ pub fn http_post(
 
 #[tauri::command]
 pub fn http_head(state: State<'_, AppState>, url: String) -> Result<Response, String> {
+    if let Some(host) = host_from_url(&url) {
+        enforce_domain(&state, &host, "http", Some(&url))?;
+    }
     let started = Instant::now();
     let result = http_head_impl(state.client(), &url);
     let bytes_sent = estimate_request_bytes("HEAD", &url, &[], 0);
@@ -464,6 +528,9 @@ pub fn http_request(
     body: Option<String>,
     timeout_ms: Option<u64>,
 ) -> Result<Response, String> {
+    if let Some(host) = host_from_url(&url) {
+        enforce_domain(&state, &host, "http", Some(&url))?;
+    }
     let started = Instant::now();
     let headers = headers.unwrap_or_default();
     let result = http_request_impl(
@@ -515,6 +582,7 @@ pub fn preconnect(
     count: Option<usize>,
     scheme: Option<String>,
 ) -> Result<PreconnectReport, String> {
+    enforce_domain(&state, &host, "preconnect", None)?;
     preconnect_impl(
         state.client(),
         &host,
@@ -531,6 +599,7 @@ pub fn resolve_host(
     port: u16,
     cache_ttl_ms: Option<u64>,
 ) -> Result<ResolverReport, String> {
+    enforce_domain(&state, &host, "dns", None)?;
     let started = Instant::now();
     let result = resolve_host_impl(&host, port, cache_ttl_ms.unwrap_or(60_000));
     let dns_result = match &result {
@@ -545,10 +614,12 @@ pub fn resolve_host(
 
 #[tauri::command]
 pub fn dialer_demo(
+    state: State<'_, AppState>,
     host: String,
     port: u16,
     prefer_ipv6: Option<bool>,
 ) -> Result<DialReport, String> {
+    enforce_domain(&state, &host, "dialer", None)?;
     dialer_demo_impl(&host, port, prefer_ipv6.unwrap_or(true))
 }
 
@@ -558,8 +629,78 @@ pub fn tls_info() -> TlsReport {
 }
 
 #[cfg(test)]
+pub(crate) mod test_support {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use endpoint::{EndpointConfig, EndpointPolicy, EndpointRuntime};
+
+    use crate::state::AppState;
+    use connectx::Client;
+
+    pub(crate) struct TempEndpoint {
+        dir: PathBuf,
+        runtime: EndpointRuntime,
+    }
+
+    impl TempEndpoint {
+        pub(crate) fn with_policy(policy: EndpointPolicy) -> Self {
+            static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+            let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!(
+                "string-bag-network-domain-test-{}-{stamp}-{sequence}",
+                std::process::id()
+            ));
+            let runtime = EndpointRuntime::new(dir.clone());
+            runtime
+                .update_config(EndpointConfig {
+                    enabled: false,
+                    policy,
+                    ..EndpointConfig::default()
+                })
+                .expect("save endpoint test policy");
+            Self { dir, runtime }
+        }
+
+        pub(crate) fn state(&self) -> AppState {
+            AppState::with_client_and_endpoint(
+                Client::with_config(connectx::ClientConfig::default()),
+                self.runtime.clone(),
+            )
+        }
+    }
+
+    impl Drop for TempEndpoint {
+        fn drop(&mut self) {
+            self.runtime.shutdown();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    pub(crate) fn domain_policy(
+        enabled: bool,
+        blocked: &[&str],
+        allowed: &[&str],
+    ) -> EndpointPolicy {
+        EndpointPolicy {
+            domain_policy_enabled: enabled,
+            blocked_domains: blocked.iter().map(|value| (*value).to_string()).collect(),
+            allowed_domains: allowed.iter().map(|value| (*value).to_string()).collect(),
+            ..EndpointPolicy::default()
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::test_support::{TempEndpoint, domain_policy};
     use super::*;
+    use endpoint::{EventKind, Severity};
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener, TcpStream};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -920,5 +1061,96 @@ mod tests {
         assert!(report.http11_alpn);
         assert!(report.alpn.iter().any(|p| p == "http/1.1"));
         assert!(serde_json::to_value(&report).is_ok());
+    }
+
+    #[test]
+    fn host_parsing_extracts_hosts_from_urls_and_targets() {
+        assert_eq!(
+            host_from_url("https://Sub.Blocked.Example:8443/x?y=1").as_deref(),
+            Some("sub.blocked.example")
+        );
+        assert!(host_from_url("ftp://example.com/").is_none());
+        assert_eq!(
+            host_from_target("https://sub.blocked.example/x").as_deref(),
+            Some("sub.blocked.example")
+        );
+        assert_eq!(
+            host_from_target("example.com:443").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            host_from_target("[2001:db8::1]:8080").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(
+            host_from_target("2001:db8::1").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(
+            host_from_target("example.com.").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            host_from_target("example.com").as_deref(),
+            Some("example.com")
+        );
+        assert!(host_from_target("   ").is_none());
+        assert!(host_from_target("example.com:not-a-port").is_none());
+    }
+
+    #[test]
+    fn domain_policy_blocks_and_records_network_warning_event() {
+        let temp = TempEndpoint::with_policy(domain_policy(true, &["blocked.example"], &[]));
+        let state = temp.state();
+        let blocked_url = "https://sub.blocked.example/x";
+        let host = host_from_url(blocked_url).expect("host from url");
+        let error = enforce_domain(&state, &host, "http", Some(blocked_url)).unwrap_err();
+        assert!(
+            error.contains("blocked.example"),
+            "unexpected error: {error}"
+        );
+        let allowed_host = host_from_url("https://example.com/x").expect("host from url");
+        assert!(enforce_domain(&state, &allowed_host, "http", None).is_ok());
+
+        let events = state.endpoint().recent_events();
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.kind, EventKind::Network);
+        assert_eq!(event.severity, Some(Severity::Warning));
+        assert_eq!(event.details["action"], "blocked");
+        assert_eq!(event.details["source"], "http");
+        assert_eq!(event.details["host"], "sub.blocked.example");
+        assert_eq!(event.details["rule"], "blocked.example");
+        assert_eq!(event.details["reason"], "blocked");
+        assert_eq!(event.details["url"], blocked_url);
+    }
+
+    #[test]
+    fn domain_policy_allowlist_blocks_unlisted_hosts() {
+        let temp = TempEndpoint::with_policy(domain_policy(true, &[], &["allowed.example"]));
+        let state = temp.state();
+        assert!(enforce_domain(&state, "allowed.example", "dns", None).is_ok());
+        assert!(enforce_domain(&state, "api.allowed.example", "dns", None).is_ok());
+        let error = enforce_domain(&state, "other.example", "dns", None).unwrap_err();
+        assert!(error.contains("other.example"), "unexpected error: {error}");
+
+        let events = state.endpoint().recent_events();
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.kind, EventKind::Network);
+        assert_eq!(event.severity, Some(Severity::Warning));
+        assert_eq!(event.details["action"], "blocked");
+        assert_eq!(event.details["source"], "dns");
+        assert_eq!(event.details["host"], "other.example");
+        assert!(event.details["rule"].is_null());
+        assert_eq!(event.details["reason"], "not_allowed");
+    }
+
+    #[test]
+    fn disabled_domain_policy_allows_blocked_rules_without_recording_events() {
+        let temp = TempEndpoint::with_policy(domain_policy(false, &["blocked.example"], &[]));
+        let state = temp.state();
+        assert!(enforce_domain(&state, "sub.blocked.example", "http", None).is_ok());
+        assert!(state.endpoint().recent_events().is_empty());
     }
 }

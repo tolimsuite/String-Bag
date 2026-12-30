@@ -14,12 +14,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hive = { path = "../crates/hive" }
 connectx = { path = "../crates/connectx" }
+endpoint = { path = "../crates/endpoint" }
 embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]

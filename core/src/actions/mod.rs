@@ -2,6 +2,7 @@ pub mod acceleration;
 pub mod algorithm;
 pub mod data;
 pub mod diagnostics;
+pub mod endpoint;
 pub mod kcp;
 pub mod network;
 pub mod overview;
@@ -19,6 +20,10 @@ pub use algorithm::{
 pub use data::{data_cache_demo, data_coalesce_demo, data_compress, data_self_test};
 pub use diagnostics::{
     connect_latency, default_gateway, loopback_throughput, resolve_target, tcp_probe,
+};
+pub use endpoint::{
+    endpoint_config, endpoint_recent_events, endpoint_save_config, endpoint_start, endpoint_status,
+    endpoint_stop, endpoint_sync_now,
 };
 pub use kcp::kcp_echo_demo;
 pub use network::{
