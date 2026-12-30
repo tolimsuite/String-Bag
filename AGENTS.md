@@ -110,5 +110,5 @@ Rules are mandatory. When a nested `AGENTS.md` gives more specific instructions,
 - After completing a change, run `bash scripts/verify-all.sh` and report the task as done only when it passes. Skip it only when the user explicitly waives testing for that task. If verification cannot run, say so and do not report the task as complete.
 - Use the `review` skill for code reviews and pre-commit quality gates.
 - Use the `commit` skill only when the user explicitly asks to commit.
-- Commit on a dedicated feature branch using the format in `.agents/rules/commit.md`; never commit frontend files together with backend or core changes unless the task explicitly includes both.
+- Work and commit directly on the single `main` branch using the format in `.agents/rules/commit.md`; never create additional branches, and never commit frontend files together with backend or core changes unless the task explicitly includes both.
 - Merge pull requests with rebase (or squash) so `main` stays linear; never create merge commits. Follow `.agents/rules/pull-request.md`.
