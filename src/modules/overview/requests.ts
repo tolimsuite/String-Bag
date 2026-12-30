@@ -19,6 +19,10 @@ export function startAcceleration(): Promise<AccelerationInfo> {
   return callCommand<AccelerationInfo>('start_acceleration');
 }
 
+export function elevateAcceleration(): Promise<AccelerationInfo> {
+  return callCommand<AccelerationInfo>('elevate_acceleration');
+}
+
 export function stopAcceleration(): Promise<AccelerationInfo> {
   return callCommand<AccelerationInfo>('stop_acceleration');
 }

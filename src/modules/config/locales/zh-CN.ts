@@ -21,7 +21,7 @@ export default {
   'pages.config.profiles.loading': '正在加载调优方案…',
   'pages.config.profiles.empty': '当前平台暂无可用的调优方案',
   'pages.config.profiles.loadFailed': '加载调优方案失败',
-  'pages.config.profiles.privilegeHint': '修改系统 sysctl 参数需要管理员权限；在 macOS 上，未授权的写入会失败并在此处显示原因。',
+  'pages.config.profiles.privilegeHint': '应用或回滚方案时，macOS 会弹出系统管理员授权窗口（仅用于写入 TCP 参数），Linux / Windows 需要以管理员身份运行；未授权时会在此显示失败原因。',
   'pages.config.profiles.settingsTitle': '目标参数',
   'pages.config.profiles.settingsCount': '{count} 项参数',
   'pages.config.profiles.apply': '应用方案',

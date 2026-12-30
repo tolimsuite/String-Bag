@@ -26,6 +26,47 @@ export default {
   'pages.overview.status.stoppedDone': '网络加速已停止',
   'pages.overview.status.optimizationDetail':
     '策略 {strategy} · RTT {rtt} ms · 带宽 {bandwidth} Mbps · 限速 {pacing} Mbps',
+  'pages.overview.status.optimizedParams': '已优化参数',
+  'pages.overview.status.items': '项',
+  'pages.overview.status.authPending': '有 {count} 项系统网络参数需要管理员授权后才能生效',
+  'pages.overview.status.authorizeNow': '立即授权',
+  'pages.overview.status.confirmTitle': '开启网络加速',
+  'pages.overview.status.confirmLead':
+    'String-Bag 将进行以下本地优化，不改动 DNS 与 hosts：',
+  'pages.overview.status.confirmBullet1':
+    '优化系统 TCP 参数（收发缓冲区、TSO、Fast Open、延迟确认等），需要管理员授权',
+  'pages.overview.status.confirmBullet2':
+    '启动连接引擎加速（连接池复用、gzip 压缩、响应缓存、请求合并）',
+  'pages.overview.status.confirmBullet3':
+    '持续按算法巡检并选择最优策略；停止时自动恢复系统参数',
+  'pages.overview.status.confirmNote':
+    '系统可能弹出管理员授权对话框，仅用于写入上述 TCP 参数。',
+  'pages.overview.status.confirmOk': '授权并开启',
+  'pages.overview.status.confirmCancel': '暂不开启',
+  'pages.overview.status.startedPending':
+    '网络加速已开启，引擎性能提升 {value}%；有 {count} 项系统参数等待管理员授权',
+  'pages.overview.status.elevated': '管理员授权成功，已优化 {applied} 项系统参数',
+  'pages.overview.status.elevatedWithSpeedup':
+    '管理员授权成功：{applied} 项系统参数已生效，引擎性能提升 {value}%',
+  'pages.overview.status.benchmarkDetail':
+    '引擎基准：{baseline} ms → {accelerated} ms，提升 {speedup}%',
+  'pages.overview.onboarding.welcome': '欢迎使用 String-Bag',
+  'pages.overview.onboarding.tagline': '一键开启，让网络更快一步',
+  'pages.overview.onboarding.feature.noDns': '不改 DNS / hosts',
+  'pages.overview.onboarding.feature.boost': '引擎加速',
+  'pages.overview.onboarding.feature.restore': '随时可恢复',
+  'pages.overview.onboarding.step1.title': '一键加速',
+  'pages.overview.onboarding.step1.desc':
+    '点击「立即开启加速」，自动优化系统 TCP 参数与连接引擎。',
+  'pages.overview.onboarding.step2.title': '管理员授权',
+  'pages.overview.onboarding.step2.desc':
+    '在 macOS 上，系统会弹出授权窗口写入 TCP 参数；即使暂不授权，引擎加速也会立即生效。',
+  'pages.overview.onboarding.step3.title': '持续调优',
+  'pages.overview.onboarding.step3.desc':
+    '后台每 2 秒巡检内核与算法，实时显示性能提升；随时可停止并恢复。',
+  'pages.overview.onboarding.note': '不会修改 DNS、hosts、路由或防火墙设置。',
+  'pages.overview.onboarding.later': '稍后再说',
+  'pages.overview.onboarding.start': '立即开启加速',
   'pages.overview.upload.title': '上传',
   'pages.overview.download.title': '下载',
   'pages.overview.traffic.peak': '峰值 {value}',

@@ -85,6 +85,7 @@ export interface AccelerationInfo {
   unchanged: number;
   unsupported: number;
   failed: number;
+  pending_authorization: boolean;
   optimization: OptimizationStats;
 }
 

@@ -21,7 +21,7 @@ export default {
   'pages.config.profiles.loading': 'Loading tuning profiles…',
   'pages.config.profiles.empty': 'No tuning profiles available for this platform',
   'pages.config.profiles.loadFailed': 'Failed to load tuning profiles',
-  'pages.config.profiles.privilegeHint': 'Changing system sysctl parameters requires administrator privileges. On macOS, unauthorized writes fail and the reason is shown here.',
+  'pages.config.profiles.privilegeHint': 'Applying or restoring a profile prompts for administrator authorization on macOS (only to write TCP parameters); on Linux and Windows, run as administrator. Failures are shown here.',
   'pages.config.profiles.settingsTitle': 'Target settings',
   'pages.config.profiles.settingsCount': '{count} settings',
   'pages.config.profiles.apply': 'Apply profile',

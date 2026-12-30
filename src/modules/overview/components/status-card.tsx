@@ -1,12 +1,14 @@
+import { AnimatedNumber } from '@/components';
 import { useTranslation } from '@/locales';
 import {
   CloudServerOutlined,
+  ExclamationCircleOutlined,
   LoadingOutlined,
   PoweroffOutlined,
+  SafetyCertificateOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import { AnimatedNumber } from '@/components';
-import { App, Tooltip } from 'antd';
+import { App, Button, Tooltip } from 'antd';
 import type { ReactElement } from 'react';
 
 import {
@@ -21,27 +23,34 @@ interface StatusCardProps {
   snapshot: OverviewSnapshot | null;
   connected: boolean;
   toggling: boolean;
+  elevating: boolean;
   onToggleAcceleration: () => Promise<ToggleAccelerationResult>;
+  onElevate: () => Promise<void>;
 }
 
 export function StatusCard({
   snapshot,
   connected,
   toggling,
+  elevating,
   onToggleAcceleration,
+  onElevate,
 }: StatusCardProps): ReactElement {
   const t = useTranslation();
   const { styles, cx } = useStyles();
-  const { message } = App.useApp();
+  const { modal } = App.useApp();
   const acceleration = snapshot?.acceleration ?? null;
   const active = connected && acceleration?.active === true;
   const hostname = snapshot?.hostname || '--';
-  const version = snapshot ? `v${snapshot.app_version}` : '--';
   const uptime = active && acceleration ? formatDuration(acceleration.uptime_secs) : '00:00:00';
   const cycles = active && acceleration ? acceleration.optimization.cycles : null;
   const benchmark = active && acceleration ? acceleration.optimization.benchmark : null;
-  const speedupPercent = benchmark && benchmark.speedup_percent > 0 ? benchmark.speedup_percent : null;
+  const speedupPercent =
+    benchmark && benchmark.speedup_percent > 0 ? benchmark.speedup_percent : null;
   const optimization = active && acceleration ? acceleration.optimization : null;
+  const pendingCount =
+    active && acceleration ? acceleration.failed + acceleration.unsupported : 0;
+  const optimized = active && acceleration ? acceleration.applied : null;
   const toggleLabel = t(active ? 'pages.overview.status.stop' : 'pages.overview.status.start');
   const badgeLabel = t(
     active
@@ -51,47 +60,30 @@ export function StatusCard({
         : 'pages.overview.status.offline',
   );
 
-  const handleToggle = async () => {
-    const result = await onToggleAcceleration();
-    if (result.error) {
-      message.error(result.error);
+  const handlePower = () => {
+    if (active) {
+      void onToggleAcceleration();
       return;
     }
-    const info = result.info;
-    if (!info) {
-      return;
-    }
-    if (!info.active) {
-      message.success(t('pages.overview.status.stoppedDone'));
-      return;
-    }
-    const speedup = info.optimization.benchmark?.speedup_percent ?? 0;
-    if (info.failed > 0) {
-      if (speedup > 0) {
-        message.warning(
-          t('pages.overview.status.startedPartialWithSpeedup', {
-            applied: info.applied,
-            failed: info.failed,
-            value: speedup.toFixed(0),
-          }),
-        );
-        return;
-      }
-      message.warning(
-        t('pages.overview.status.startedPartial', {
-          applied: info.applied,
-          failed: info.failed,
-        }),
-      );
-      return;
-    }
-    if (speedup > 0) {
-      message.success(
-        t('pages.overview.status.startedWithSpeedup', { value: speedup.toFixed(0) }),
-      );
-      return;
-    }
-    message.success(t('pages.overview.status.started'));
+    modal.confirm({
+      title: t('pages.overview.status.confirmTitle'),
+      icon: <ThunderboltOutlined className={styles.confirmIcon} />,
+      width: 480,
+      content: (
+        <div className={styles.confirmBody}>
+          <p className={styles.confirmLead}>{t('pages.overview.status.confirmLead')}</p>
+          <ul className={styles.confirmList}>
+            <li>{t('pages.overview.status.confirmBullet1')}</li>
+            <li>{t('pages.overview.status.confirmBullet2')}</li>
+            <li>{t('pages.overview.status.confirmBullet3')}</li>
+          </ul>
+          <p className={styles.confirmNote}>{t('pages.overview.status.confirmNote')}</p>
+        </div>
+      ),
+      okText: t('pages.overview.status.confirmOk'),
+      cancelText: t('pages.overview.status.confirmCancel'),
+      onOk: () => onToggleAcceleration(),
+    });
   };
 
   const optimizationDetail =
@@ -103,6 +95,14 @@ export function StatusCard({
           pacing: (optimization.pacing_rate_bps / 1_000_000).toFixed(1),
         })
       : null;
+
+  const benchmarkDetail = benchmark
+    ? t('pages.overview.status.benchmarkDetail', {
+        baseline: benchmark.baseline_ms.toFixed(1),
+        accelerated: benchmark.accelerated_ms.toFixed(1),
+        speedup: benchmark.speedup_percent.toFixed(1),
+      })
+    : undefined;
 
   return (
     <section className={cx(styles.card, styles.statusCard)}>
@@ -131,10 +131,12 @@ export function StatusCard({
                 </span>
               )}
               {speedupPercent !== null && (
-                <span className={cx(styles.statusTag, styles.statusTagBoost)}>
-                  <ThunderboltOutlined />
-                  +<AnimatedNumber value={speedupPercent} decimals={0} suffix="%" duration={1.1} />
-                </span>
+                <Tooltip title={benchmarkDetail}>
+                  <span className={cx(styles.statusTag, styles.statusTagBoost)}>
+                    <ThunderboltOutlined />
+                    +<AnimatedNumber value={speedupPercent} decimals={0} suffix="%" duration={1.1} />
+                  </span>
+                </Tooltip>
               )}
             </div>
           </div>
@@ -145,7 +147,7 @@ export function StatusCard({
               aria-label={toggleLabel}
               aria-pressed={active}
               disabled={toggling || !connected}
-              onClick={() => void handleToggle()}
+              onClick={handlePower}
             >
               <span
                 className={cx(
@@ -159,6 +161,24 @@ export function StatusCard({
           </Tooltip>
         </div>
 
+        {active && pendingCount > 0 && (
+          <div className={styles.authBanner}>
+            <span className={styles.authBannerText}>
+              <ExclamationCircleOutlined />
+              {t('pages.overview.status.authPending', { count: pendingCount })}
+            </span>
+            <Button
+              size="small"
+              type="primary"
+              icon={<SafetyCertificateOutlined />}
+              loading={elevating}
+              onClick={() => void onElevate()}
+            >
+              {t('pages.overview.status.authorizeNow')}
+            </Button>
+          </div>
+        )}
+
         <div className={styles.statusFooter}>
           <div className={styles.statusStat}>
             <span className={styles.statusStatLabel}>
@@ -168,9 +188,21 @@ export function StatusCard({
           </div>
           <div className={styles.statusStat}>
             <span className={styles.statusStatLabel}>
-              {t('pages.overview.status.version')}
+              {t('pages.overview.status.optimizedParams')}
             </span>
-            <span className={styles.statusStatValue}>{version}</span>
+            <span className={styles.statusStatValue}>
+              {optimized === null ? (
+                '--'
+              ) : (
+                <>
+                  <AnimatedNumber value={optimized} decimals={0} duration={0.5} />
+                  <span className={styles.statusStatUnit}>
+                    {' '}
+                    {t('pages.overview.status.items')}
+                  </span>
+                </>
+              )}
+            </span>
           </div>
           <Tooltip title={optimizationDetail}>
             <div className={styles.statusStat}>

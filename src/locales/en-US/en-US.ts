@@ -26,6 +26,50 @@ export default {
   'pages.overview.status.stoppedDone': 'Acceleration stopped',
   'pages.overview.status.optimizationDetail':
     'Strategy {strategy} · RTT {rtt} ms · Bandwidth {bandwidth} Mbps · Pacing {pacing} Mbps',
+  'pages.overview.status.optimizedParams': 'Optimized parameters',
+  'pages.overview.status.items': 'items',
+  'pages.overview.status.authPending':
+    '{count} system network parameters need administrator authorization',
+  'pages.overview.status.authorizeNow': 'Authorize now',
+  'pages.overview.status.confirmTitle': 'Start network acceleration',
+  'pages.overview.status.confirmLead':
+    'String-Bag applies these local optimizations without touching DNS or hosts:',
+  'pages.overview.status.confirmBullet1':
+    'Optimize system TCP parameters (buffers, TSO, Fast Open, delayed ACK) — needs administrator authorization',
+  'pages.overview.status.confirmBullet2':
+    'Enable the connection engine (keep-alive pooling, gzip, response cache, request coalescing)',
+  'pages.overview.status.confirmBullet3':
+    'Continuously probe and pick the best strategy; restore system parameters on stop',
+  'pages.overview.status.confirmNote':
+    'The system may ask for administrator authorization, used only to write those TCP parameters.',
+  'pages.overview.status.confirmOk': 'Authorize & start',
+  'pages.overview.status.confirmCancel': 'Not now',
+  'pages.overview.status.startedPending':
+    'Acceleration started, engine performance +{value}%; {count} system parameters await administrator authorization',
+  'pages.overview.status.elevated':
+    'Authorization succeeded, {applied} system parameters optimized',
+  'pages.overview.status.elevatedWithSpeedup':
+    'Authorization succeeded: {applied} system parameters applied, engine performance +{value}%',
+  'pages.overview.status.benchmarkDetail':
+    'Engine benchmark: {baseline} ms → {accelerated} ms, +{speedup}%',
+  'pages.overview.onboarding.welcome': 'Welcome to String-Bag',
+  'pages.overview.onboarding.tagline': 'One click to make your network faster',
+  'pages.overview.onboarding.feature.noDns': 'No DNS / hosts changes',
+  'pages.overview.onboarding.feature.boost': 'Engine boost',
+  'pages.overview.onboarding.feature.restore': 'Fully restorable',
+  'pages.overview.onboarding.step1.title': 'One-click acceleration',
+  'pages.overview.onboarding.step1.desc':
+    'Click “Start now” to optimize system TCP parameters and the connection engine.',
+  'pages.overview.onboarding.step2.title': 'Administrator authorization',
+  'pages.overview.onboarding.step2.desc':
+    'On macOS, the system asks for authorization to write TCP parameters; the engine boost works even without it.',
+  'pages.overview.onboarding.step3.title': 'Continuous tuning',
+  'pages.overview.onboarding.step3.desc':
+    'Every 2 seconds the optimizer probes kernels and algorithms and shows the live gain; stop anytime to restore.',
+  'pages.overview.onboarding.note':
+    'DNS, hosts, routes and firewall settings are never modified.',
+  'pages.overview.onboarding.later': 'Later',
+  'pages.overview.onboarding.start': 'Start acceleration',
   'pages.overview.upload.title': 'Upload',
   'pages.overview.download.title': 'Download',
   'pages.overview.traffic.peak': 'Peak {value}',
