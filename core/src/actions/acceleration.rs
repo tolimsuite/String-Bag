@@ -1,7 +1,5 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-#[cfg(target_os = "macos")]
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, JoinHandle};
@@ -10,8 +8,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use connectx::data::Compression;
 use connectx::{Client, ClientConfig, Response};
 use hive::diagnostics::probe::ProbeConfig;
-#[cfg(target_os = "macos")]
-use hive::platform::{ApplyOutcome, ApplyStatus};
 use hive::platform::{ApplyReport, TuningProfile, TuningSnapshot};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -26,6 +22,8 @@ use crate::actions::kcp::kcp_echo_demo_impl;
 use crate::actions::network::{dialer_demo_impl, parse_url_impl, resolve_host_impl, tls_info_impl};
 use crate::actions::qos::qos_self_test_impl;
 use crate::actions::transport::socket_demo_impl;
+#[cfg(target_os = "macos")]
+use crate::actions::tuning::current_euid;
 use crate::actions::tuning::{apply_profile_impl, restore_snapshot_impl, tuning_profiles_impl};
 use crate::actions::vendor::vendor_self_check_impl;
 use crate::state::AppState;
@@ -95,6 +93,7 @@ pub struct AccelerationInfo {
     pub unchanged: usize,
     pub unsupported: usize,
     pub failed: usize,
+    pub pending_authorization: bool,
     pub optimization: OptimizationStats,
 }
 
@@ -108,6 +107,7 @@ impl AccelerationInfo {
             unchanged: 0,
             unsupported: 0,
             failed: 0,
+            pending_authorization: false,
             optimization: OptimizationStats::default(),
         }
     }
@@ -128,175 +128,15 @@ pub trait OptimizationBackend: Send + Sync + 'static {
     fn observe(&self) -> OptimizationObservation;
     fn apply_profile(&self, profile: &TuningProfile) -> Result<ApplyReport, String>;
     fn restore_snapshot(&self, snapshot: &TuningSnapshot) -> Result<ApplyReport, String>;
+    fn current_snapshot(&self) -> Result<TuningSnapshot, String> {
+        hive::platform::snapshot().map_err(|error| format!("采集系统调优快照失败: {error}"))
+    }
     fn can_apply_without_prompt(&self) -> bool {
         true
     }
     fn benchmark(&self) -> Option<BenchmarkResult> {
         None
     }
-}
-
-#[cfg(target_os = "macos")]
-fn current_euid() -> u32 {
-    unsafe { libc::geteuid() }
-}
-
-#[cfg(target_os = "macos")]
-fn validate_sysctl_token(key: &str, value: &str) -> Result<(), String> {
-    let key_ok = !key.is_empty()
-        && key
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'));
-    let value_ok = !value.is_empty()
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ','));
-    if key_ok && value_ok {
-        Ok(())
-    } else {
-        Err(format!("非法的系统调优参数 `{key}={value}`"))
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn is_user_cancelled(message: &str) -> bool {
-    let lower = message.to_ascii_lowercase();
-    message.contains("-128") || lower.contains("canceled") || lower.contains("cancelled")
-}
-
-#[cfg(target_os = "macos")]
-fn privileged_sysctl_write(pairs: &[(String, String)]) -> Result<(), String> {
-    if pairs.is_empty() {
-        return Ok(());
-    }
-    let mut arguments = Vec::with_capacity(pairs.len() * 2 + 1);
-    arguments.push("-w".to_string());
-    for (key, value) in pairs {
-        validate_sysctl_token(key, value)?;
-        arguments.push(format!("{key}={value}"));
-    }
-    let shell_command = format!("/usr/sbin/sysctl {}", arguments.join(" "));
-    let escaped = shell_command.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!("do shell script \"{escaped}\" with administrator privileges");
-    let output = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
-        .output()
-        .map_err(|error| format!("无法发起管理员授权请求: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let message = if stderr.is_empty() { stdout } else { stderr };
-    if is_user_cancelled(&message) {
-        return Err("需要管理员授权才能应用网络加速参数（已取消授权）".to_string());
-    }
-    Err(format!("应用系统调优参数失败: {message}"))
-}
-
-#[cfg(target_os = "macos")]
-fn verify_sysctl_values(pairs: &[(String, String)]) -> Result<(), String> {
-    let after = hive::platform::snapshot().map_err(|error| format!("校验系统参数失败: {error}"))?;
-    for (key, expected) in pairs {
-        match after.values.get(key) {
-            Some(actual) if actual == expected => {}
-            Some(actual) => {
-                return Err(format!("参数 {key} 写入后为 {actual}，期望 {expected}"));
-            }
-            None => return Err(format!("参数 {key} 写入后不可读取")),
-        }
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn apply_profile_macos_privileged(profile: &TuningProfile) -> Result<ApplyReport, String> {
-    let before =
-        hive::platform::snapshot().map_err(|error| format!("采集系统调优快照失败: {error}"))?;
-    let mut writes: Vec<(String, String)> = Vec::new();
-    for setting in &profile.settings {
-        if let Some(previous) = before.values.get(&setting.key)
-            && previous != &setting.value
-        {
-            writes.push((setting.key.clone(), setting.value.clone()));
-        }
-    }
-    if !writes.is_empty() {
-        privileged_sysctl_write(&writes)?;
-        verify_sysctl_values(&writes)?;
-    }
-    let outcomes = profile
-        .settings
-        .iter()
-        .map(|setting| match before.values.get(&setting.key) {
-            None => ApplyOutcome {
-                key: setting.key.clone(),
-                previous: None,
-                requested: setting.value.clone(),
-                status: ApplyStatus::Unsupported,
-            },
-            Some(previous) if previous == &setting.value => ApplyOutcome {
-                key: setting.key.clone(),
-                previous: Some(previous.clone()),
-                requested: setting.value.clone(),
-                status: ApplyStatus::Unchanged,
-            },
-            Some(previous) => ApplyOutcome {
-                key: setting.key.clone(),
-                previous: Some(previous.clone()),
-                requested: setting.value.clone(),
-                status: ApplyStatus::Applied,
-            },
-        })
-        .collect();
-    Ok(ApplyReport {
-        platform: "macos".to_string(),
-        outcomes,
-        snapshot: Some(before),
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn restore_snapshot_macos_privileged(snapshot: &TuningSnapshot) -> Result<ApplyReport, String> {
-    let current =
-        hive::platform::snapshot().map_err(|error| format!("读取当前系统参数失败: {error}"))?;
-    let writes: Vec<(String, String)> = snapshot
-        .values
-        .iter()
-        .filter(|(key, value)| {
-            current
-                .values
-                .get(*key)
-                .is_some_and(|actual| actual != *value)
-        })
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    if !writes.is_empty() {
-        privileged_sysctl_write(&writes)?;
-        verify_sysctl_values(&writes)?;
-    }
-    Ok(ApplyReport {
-        platform: "macos".to_string(),
-        outcomes: Vec::new(),
-        snapshot: None,
-    })
-}
-
-fn apply_profile_elevated(profile: &TuningProfile) -> Result<ApplyReport, String> {
-    #[cfg(target_os = "macos")]
-    if current_euid() != 0 {
-        return apply_profile_macos_privileged(profile);
-    }
-    apply_profile_impl(profile)
-}
-
-fn restore_snapshot_elevated(snapshot: &TuningSnapshot) -> Result<ApplyReport, String> {
-    #[cfg(target_os = "macos")]
-    if current_euid() != 0 {
-        return restore_snapshot_macos_privileged(snapshot);
-    }
-    restore_snapshot_impl(snapshot)
 }
 
 pub struct NativeOptimizationBackend;
@@ -416,11 +256,11 @@ impl OptimizationBackend for NativeOptimizationBackend {
     }
 
     fn apply_profile(&self, profile: &TuningProfile) -> Result<ApplyReport, String> {
-        apply_profile_elevated(profile)
+        apply_profile_impl(profile)
     }
 
     fn restore_snapshot(&self, snapshot: &TuningSnapshot) -> Result<ApplyReport, String> {
-        restore_snapshot_elevated(snapshot)
+        restore_snapshot_impl(snapshot)
     }
 
     fn can_apply_without_prompt(&self) -> bool {
@@ -883,6 +723,7 @@ struct AccelerationSession {
     unchanged: usize,
     unsupported: usize,
     failed: usize,
+    pending_authorization: bool,
     stats: OptimizationStats,
 }
 
@@ -925,6 +766,7 @@ impl AccelerationManager {
                 unchanged: session.unchanged,
                 unsupported: session.unsupported,
                 failed: session.failed,
+                pending_authorization: session.pending_authorization,
                 optimization: session.stats.clone(),
             },
             None => AccelerationInfo::inactive(),
@@ -1003,6 +845,7 @@ fn optimizer_loop(
                                         session.unchanged = unchanged;
                                         session.unsupported = unsupported;
                                         session.failed = failed;
+                                        session.pending_authorization = false;
                                     }
                                 }
                                 None => {
@@ -1085,14 +928,49 @@ pub fn start_acceleration_with(
         .first()
         .cloned()
         .ok_or_else(|| "当前平台没有可用的网络调优方案".to_string())?;
-    let report = backend.apply_profile(&profile)?;
-    let applied = report.applied();
-    let unchanged = report.unchanged();
-    let unsupported = report.unsupported();
-    let failed = report.failed();
-    let snapshot = report
-        .snapshot
-        .ok_or_else(|| "应用调优方案时未生成回滚快照".to_string())?;
+    let (snapshot, applied, unchanged, unsupported, failed, pending_authorization, initial_error) =
+        match backend.apply_profile(&profile) {
+            Ok(report) => {
+                let applied = report.applied();
+                let unchanged = report.unchanged();
+                let unsupported = report.unsupported();
+                let failed = report.failed();
+                let snapshot = report
+                    .snapshot
+                    .ok_or_else(|| "应用调优方案时未生成回滚快照".to_string())?;
+                (
+                    snapshot,
+                    applied,
+                    unchanged,
+                    unsupported,
+                    failed,
+                    false,
+                    None,
+                )
+            }
+            Err(error) => {
+                let snapshot = backend.current_snapshot()?;
+                let mut differing = 0usize;
+                let mut unsupported = 0usize;
+                let mut unchanged = 0usize;
+                for setting in &profile.settings {
+                    match snapshot.values.get(&setting.key) {
+                        None => unsupported += 1,
+                        Some(previous) if previous == &setting.value => unchanged += 1,
+                        Some(_) => differing += 1,
+                    }
+                }
+                (
+                    snapshot,
+                    0,
+                    unchanged,
+                    unsupported,
+                    differing,
+                    true,
+                    Some(error),
+                )
+            }
+        };
     {
         let mut guard = manager
             .runtime
@@ -1106,6 +984,7 @@ pub fn start_acceleration_with(
             unchanged,
             unsupported,
             failed,
+            pending_authorization,
             stats: OptimizationStats::default(),
         });
     }
@@ -1117,6 +996,10 @@ pub fn start_acceleration_with(
             .unwrap_or_else(|error| error.into_inner());
         if let Some(session) = guard.as_mut() {
             session.stats.benchmark = benchmark;
+            if let Some(error) = initial_error {
+                session.stats.healthy = false;
+                session.stats.last_error = Some(error);
+            }
         }
     }
     let worker = spawn_worker(&manager.runtime, backend, profiles, interval);
@@ -1124,6 +1007,69 @@ pub fn start_acceleration_with(
         .worker
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = Some(worker);
+    Ok(manager.info())
+}
+
+pub fn elevate_acceleration_impl(
+    manager: &AccelerationManager,
+) -> Result<AccelerationInfo, String> {
+    let backend = {
+        let guard = manager
+            .worker
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match guard.as_ref() {
+            Some(handle) => Arc::clone(&handle.backend),
+            None => return Ok(manager.info()),
+        }
+    };
+    let current = {
+        let guard = manager
+            .runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        guard.as_ref().map(|session| {
+            (
+                session.profile.clone(),
+                session.pending_authorization,
+                session.failed,
+            )
+        })
+    };
+    let Some((profile_name, pending_authorization, failed)) = current else {
+        return Ok(AccelerationInfo::inactive());
+    };
+    if !pending_authorization && failed == 0 {
+        return Ok(manager.info());
+    }
+    let profile = tuning_profiles_impl()
+        .into_iter()
+        .find(|item| item.name == profile_name)
+        .ok_or_else(|| format!("当前平台缺少调优方案 `{profile_name}`"))?;
+    let report = backend.apply_profile(&profile)?;
+    let applied = report.applied();
+    let unchanged = report.unchanged();
+    let unsupported = report.unsupported();
+    let failed = report.failed();
+    {
+        let mut guard = manager
+            .runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(session) = guard.as_mut() {
+            if let Some(snapshot) = report.snapshot {
+                session.snapshot = snapshot;
+            }
+            session.applied = applied;
+            session.unchanged = unchanged;
+            session.unsupported = unsupported;
+            session.failed = failed;
+            session.pending_authorization = false;
+            if session.stats.last_error.is_some() {
+                session.stats.last_error = None;
+            }
+        }
+    }
     Ok(manager.info())
 }
 
@@ -1185,6 +1131,11 @@ pub fn start_acceleration(state: State<'_, AppState>) -> Result<AccelerationInfo
 }
 
 #[tauri::command]
+pub fn elevate_acceleration(state: State<'_, AppState>) -> Result<AccelerationInfo, String> {
+    elevate_acceleration_impl(state.acceleration())
+}
+
+#[tauri::command]
 pub fn stop_acceleration(state: State<'_, AppState>) -> Result<AccelerationInfo, String> {
     stop_acceleration_impl(state.acceleration())
 }
@@ -1212,6 +1163,7 @@ mod tests {
         applications: Mutex<Vec<String>>,
         restores: Mutex<usize>,
         allow_background: bool,
+        fail_apply: Mutex<bool>,
         benchmark: Option<BenchmarkResult>,
     }
 
@@ -1222,6 +1174,7 @@ mod tests {
                 applications: Mutex::new(Vec::new()),
                 restores: Mutex::new(0),
                 allow_background: true,
+                fail_apply: Mutex::new(false),
                 benchmark: None,
             }
         }
@@ -1236,6 +1189,15 @@ mod tests {
             self
         }
 
+        fn with_failing_apply(mut self) -> Self {
+            self.fail_apply = Mutex::new(true);
+            self
+        }
+
+        fn allow_apply(&self) {
+            *self.fail_apply.lock().unwrap() = false;
+        }
+
         fn applications(&self) -> Vec<String> {
             self.applications.lock().unwrap().clone()
         }
@@ -1245,12 +1207,25 @@ mod tests {
         }
     }
 
+    fn mock_snapshot() -> TuningSnapshot {
+        let mut values = BTreeMap::new();
+        values.insert("mock.key".to_string(), "0".to_string());
+        TuningSnapshot {
+            platform: "mock".to_string(),
+            captured_at_unix: 0,
+            values,
+        }
+    }
+
     impl OptimizationBackend for MockBackend {
         fn observe(&self) -> OptimizationObservation {
             self.observation.clone()
         }
 
         fn apply_profile(&self, profile: &TuningProfile) -> Result<ApplyReport, String> {
+            if *self.fail_apply.lock().unwrap() {
+                return Err("需要管理员授权才能应用网络加速参数（已取消授权）".to_string());
+            }
             self.applications.lock().unwrap().push(profile.name.clone());
             Ok(ApplyReport {
                 platform: "mock".to_string(),
@@ -1260,11 +1235,7 @@ mod tests {
                     requested: "1".to_string(),
                     status: ApplyStatus::Applied,
                 }],
-                snapshot: Some(TuningSnapshot {
-                    platform: "mock".to_string(),
-                    captured_at_unix: 0,
-                    values: BTreeMap::new(),
-                }),
+                snapshot: Some(mock_snapshot()),
             })
         }
 
@@ -1275,6 +1246,10 @@ mod tests {
                 outcomes: Vec::new(),
                 snapshot: None,
             })
+        }
+
+        fn current_snapshot(&self) -> Result<TuningSnapshot, String> {
+            Ok(mock_snapshot())
         }
 
         fn can_apply_without_prompt(&self) -> bool {
@@ -1418,19 +1393,6 @@ mod tests {
         assert_eq!(backend.restores(), 1);
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn sysctl_token_validation_rejects_shell_metacharacters() {
-        assert!(validate_sysctl_token("net.inet.tcp.sendspace", "1048576").is_ok());
-        assert!(validate_sysctl_token("net.inet.tcp.mode", "a-b_c,1").is_ok());
-        assert!(validate_sysctl_token("net.inet.tcp.sendspace", "1; rm -rf /").is_err());
-        assert!(validate_sysctl_token("bad key", "1").is_err());
-        assert!(validate_sysctl_token("", "1").is_err());
-        assert!(validate_sysctl_token("net.inet.tcp.sendspace", "").is_err());
-        assert!(is_user_cancelled("execution error: User canceled. (-128)"));
-        assert!(!is_user_cancelled("sysctl: unknown oid"));
-    }
-
     #[test]
     fn start_reports_benchmark_and_optimizer_preserves_it() {
         if tuning_profiles_impl().is_empty() {
@@ -1460,6 +1422,35 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         stop_acceleration_impl(&manager).unwrap();
+    }
+
+    #[test]
+    fn start_pending_authorization_and_elevate_updates_session() {
+        if tuning_profiles_impl().is_empty() {
+            return;
+        }
+        let manager = AccelerationManager::new();
+        let backend = Arc::new(MockBackend::new(observation(true, 0.1, 0.0)).with_failing_apply());
+        let info =
+            start_acceleration_with(&manager, backend.clone(), Duration::from_millis(20)).unwrap();
+        assert!(info.active);
+        assert!(info.pending_authorization);
+        assert_eq!(info.applied, 0);
+        assert!(info.failed + info.unsupported >= 1);
+        assert!(backend.applications().is_empty());
+
+        backend.allow_apply();
+        let elevated = elevate_acceleration_impl(&manager).unwrap();
+        assert!(elevated.active);
+        assert!(!elevated.pending_authorization);
+        assert_eq!(elevated.applied, 1);
+        assert_eq!(elevated.failed, 0);
+        assert_eq!(backend.applications().len(), 1);
+        assert!(elevate_acceleration_impl(&manager).unwrap().applied == 1);
+
+        let stopped = stop_acceleration_impl(&manager).unwrap();
+        assert!(!stopped.active);
+        assert_eq!(backend.restores(), 1);
     }
 
     #[test]

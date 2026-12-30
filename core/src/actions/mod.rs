@@ -11,7 +11,7 @@ pub mod transport;
 pub mod tuning;
 pub mod vendor;
 
-pub use acceleration::{start_acceleration, stop_acceleration};
+pub use acceleration::{elevate_acceleration, start_acceleration, stop_acceleration};
 pub use algorithm::{
     adaptive_control_report, adaptive_window_demo, algorithm_self_test, bandwidth_estimate,
     buffer_pool_demo, drr_demo, rtt_estimate, telemetry_demo,

@@ -75,6 +75,7 @@ pub fn run() {
             actions::transport::socket_demo,
             actions::overview::overview_snapshot,
             actions::acceleration::start_acceleration,
+            actions::acceleration::elevate_acceleration,
             actions::acceleration::stop_acceleration,
         ])
         .run(tauri::generate_context!())
