@@ -17,6 +17,7 @@ run_checks() {
 
 run_checks crates/hive
 run_checks crates/connectx
+run_checks crates/endpoint
 run_checks vendor/queen
 run_checks core
 
