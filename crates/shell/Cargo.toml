@@ -1,0 +1,41 @@
+[package]
+name = "smooth-shell"
+description = "A shell for Windows 11: a floating bar of glass islands and a pill that turns into whatever you need"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "string-bag-smooth"
+path = "src/main.rs"
+
+[dependencies]
+engine = { path = "../engine" }
+smooth-core.workspace = true
+smooth-motion.workspace = true
+smooth-compose.workspace = true
+smooth-platform.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-core.workspace = true
+windows-numerics.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+winit = "0.30"
+
+[target.'cfg(all(not(windows), not(target_os = "macos")))'.dependencies]
+softbuffer = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGColorSpace", "CGDataProvider", "CGImage"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSGeometry", "NSString"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "CALayer", "CATransaction"] }
+
+[build-dependencies]
+winresource = "0.1"
