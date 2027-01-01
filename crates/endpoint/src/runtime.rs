@@ -14,10 +14,7 @@ use crate::clock;
 use crate::config::{EndpointConfig, EndpointPolicy};
 use crate::domain;
 use crate::error::EndpointError;
-use crate::model::{
-    DomainBlocked, EndpointBinding, EndpointEvent, EndpointStatus, EventKind, NetworkActivity,
-    NetworkActivityKind, PermissionStatus, Severity,
-};
+use crate::model::{DomainBlocked, EndpointBinding, EndpointEvent, EndpointStatus, EventKind, NetworkActivity, NetworkActivityKind, PermissionStatus, Severity};
 use crate::screen::CaptureFn;
 use crate::spool::Spool;
 use crate::storage::{atomic_write, truncate_text};
@@ -28,6 +25,11 @@ const REGISTRATION_FILE: &str = "endpoint-registration.json";
 const RECENT_EVENT_LIMIT: usize = 100;
 const CONNECTED_WINDOW: Duration = Duration::from_secs(60);
 const STOP_JOIN_TIMEOUT: Duration = Duration::from_secs(12);
+
+fn persist_config(path: &Path, config: &EndpointConfig) -> Result<(), EndpointError> {
+    let encoded = serde_json::to_vec_pretty(config).map_err(|error| EndpointError::Storage(error.to_string()))?;
+    atomic_write(path, &encoded)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ErrorSource {
@@ -62,21 +64,14 @@ impl RegistrationState {
         self.device_id = self.device_id.trim().to_string();
         self.device_code = self.device_code.trim().to_string();
         self.device_token = self.device_token.trim().to_string();
-        self.device_number = self
-            .device_number
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
+        self.device_number = self.device_number.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         if let Some(policy) = self.policy.take() {
             self.policy = Some(policy.normalize());
         }
         if let Some(message) = self.last_remote_message.take() {
             let text = message.text.trim().to_string();
             if !text.is_empty() {
-                self.last_remote_message = Some(crate::model::RemoteMessage {
-                    id: message.id,
-                    text,
-                    received_at: message.received_at,
-                });
+                self.last_remote_message = Some(crate::model::RemoteMessage { id: message.id, text, received_at: message.received_at });
             }
         }
         if self.device_token.is_empty() {
@@ -92,9 +87,7 @@ impl RegistrationState {
 
     fn validate(&self) -> Result<(), EndpointError> {
         if !self.device_token.is_empty() && !is_valid_device_token(&self.device_token) {
-            return Err(EndpointError::InvalidConfig(
-                "deviceToken must be 64 lowercase hex characters".to_string(),
-            ));
+            return Err(EndpointError::InvalidConfig("deviceToken must be 64 lowercase hex characters".to_string()));
         }
         if let Some(policy) = &self.policy {
             policy.validate()?;
@@ -104,10 +97,7 @@ impl RegistrationState {
 }
 
 fn is_valid_device_token(token: &str) -> bool {
-    token.len() == 64
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 pub(crate) struct RuntimeState {
@@ -139,9 +129,7 @@ pub(crate) struct RuntimeState {
 fn default_foreground_provider() -> Option<crate::activity::ForegroundFn> {
     #[cfg(test)]
     {
-        Some(Arc::new(|| {
-            Err("foreground polling is disabled in tests".to_string())
-        }))
+        Some(Arc::new(|| Err("foreground polling is disabled in tests".to_string())))
     }
     #[cfg(not(test))]
     {
@@ -191,19 +179,11 @@ pub(crate) fn lock_state(state: &Mutex<RuntimeState>) -> MutexGuard<'_, RuntimeS
 }
 
 pub(crate) fn effective_policy(state: &RuntimeState) -> EndpointPolicy {
-    state
-        .registration
-        .policy
-        .clone()
-        .unwrap_or_else(|| state.config.policy.clone())
+    state.registration.policy.clone().unwrap_or_else(|| state.config.policy.clone())
 }
 
-pub(crate) fn persist_registration(
-    config_dir: &Path,
-    registration: &RegistrationState,
-) -> Result<(), EndpointError> {
-    let bytes = serde_json::to_vec_pretty(registration)
-        .map_err(|error| EndpointError::Storage(format!("encode registration: {error}")))?;
+pub(crate) fn persist_registration(config_dir: &Path, registration: &RegistrationState) -> Result<(), EndpointError> {
+    let bytes = serde_json::to_vec_pretty(registration).map_err(|error| EndpointError::Storage(format!("encode registration: {error}")))?;
     atomic_write(&config_dir.join(REGISTRATION_FILE), &bytes)
 }
 
@@ -211,11 +191,7 @@ pub(crate) fn record_event(state: &Mutex<RuntimeState>, spool: &Spool, event: En
     record_events(state, spool, vec![event]);
 }
 
-pub(crate) fn record_events(
-    state: &Mutex<RuntimeState>,
-    spool: &Spool,
-    events: Vec<EndpointEvent>,
-) {
+pub(crate) fn record_events(state: &Mutex<RuntimeState>, spool: &Spool, events: Vec<EndpointEvent>) {
     if events.is_empty() {
         return;
     }
@@ -246,10 +222,7 @@ pub(crate) fn record_events(
         }
         Err(error) => {
             let mut guard = lock_state(state);
-            guard.set_error(
-                ErrorSource::Storage,
-                format!("persist endpoint event: {error}"),
-            );
+            guard.set_error(ErrorSource::Storage, format!("persist endpoint event: {error}"));
         }
     }
 }
@@ -261,9 +234,7 @@ struct WorkerHandle {
 }
 
 pub fn default_config_dir() -> PathBuf {
-    directories::ProjectDirs::from("cn", "tolim", "string-bag")
-        .map(|dirs| dirs.data_dir().join("endpoint"))
-        .unwrap_or_else(|| std::env::temp_dir().join("string-bag-endpoint"))
+    directories::ProjectDirs::from("cn", "tolim", "string-bag").map(|dirs| dirs.data_dir().join("endpoint")).unwrap_or_else(|| std::env::temp_dir().join("string-bag-endpoint"))
 }
 
 #[derive(Clone)]
@@ -285,15 +256,19 @@ impl EndpointRuntime {
         if config_path.exists() {
             let loaded = fs::read(&config_path)
                 .map_err(|error| format!("read {}: {error}", config_path.display()))
-                .and_then(|bytes| {
-                    serde_json::from_slice::<EndpointConfig>(&bytes)
-                        .map_err(|error| format!("decode endpoint config: {error}"))
-                });
+                .and_then(|bytes| serde_json::from_slice::<EndpointConfig>(&bytes).map_err(|error| format!("decode endpoint config: {error}")));
             match loaded {
                 Ok(loaded) => {
+                    let rewrite_config = !loaded.enabled;
                     let normalized = loaded.normalize();
                     match normalized.validate() {
-                        Ok(()) => config = normalized,
+                        Ok(()) => {
+                            if rewrite_config && let Err(error) = persist_config(&config_path, &normalized) {
+                                last_error = Some(format!("failed to save endpoint config: {error}"));
+                                last_error_source = Some(ErrorSource::Config);
+                            }
+                            config = normalized;
+                        }
                         Err(error) => {
                             last_error = Some(format!("invalid endpoint config: {error}"));
                             last_error_source = Some(ErrorSource::Config);
@@ -312,10 +287,7 @@ impl EndpointRuntime {
         if registration_path.exists() {
             let loaded = fs::read(&registration_path)
                 .map_err(|error| format!("read {}: {error}", registration_path.display()))
-                .and_then(|bytes| {
-                    serde_json::from_slice::<RegistrationState>(&bytes)
-                        .map_err(|error| format!("decode endpoint registration: {error}"))
-                });
+                .and_then(|bytes| serde_json::from_slice::<RegistrationState>(&bytes).map_err(|error| format!("decode endpoint registration: {error}")));
             match loaded {
                 Ok(loaded) => {
                     let normalized = loaded.normalize();
@@ -323,8 +295,7 @@ impl EndpointRuntime {
                         Ok(()) => registration = normalized,
                         Err(error) => {
                             if last_error.is_none() {
-                                last_error =
-                                    Some(format!("invalid endpoint registration: {error}"));
+                                last_error = Some(format!("invalid endpoint registration: {error}"));
                                 last_error_source = Some(ErrorSource::Storage);
                             }
                         }
@@ -354,11 +325,7 @@ impl EndpointRuntime {
         let permissions = PermissionStatus {
             screen: "unknown".to_string(),
             clipboard: "unknown".to_string(),
-            accessibility: if cfg!(target_os = "macos") {
-                "unknown".to_string()
-            } else {
-                "not_required".to_string()
-            },
+            accessibility: if cfg!(target_os = "macos") { "unknown".to_string() } else { "not_required".to_string() },
             browser_history: "unknown".to_string(),
         };
 
@@ -411,14 +378,9 @@ impl EndpointRuntime {
             normalized.device_uid = previous_uid;
         }
         normalized.validate()?;
-        let encoded = serde_json::to_vec_pretty(&normalized)
-            .map_err(|error| EndpointError::Storage(error.to_string()))?;
-        atomic_write(&self.config_dir.join(CONFIG_FILE), &encoded)?;
+        persist_config(&self.config_dir.join(CONFIG_FILE), &normalized)?;
 
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let _lifecycle = self.lifecycle.lock().unwrap_or_else(|error| error.into_inner());
         let was_running = {
             let mut guard = self.lock_state();
             guard.config = normalized.clone();
@@ -436,22 +398,12 @@ impl EndpointRuntime {
         let guard = self.lock_state();
         let policy = effective_policy(&guard);
         let registered = guard.registration.is_registered();
-        let connected = registered
-            && guard.running
-            && guard
-                .last_connected_at
-                .map(|instant| instant.elapsed() <= CONNECTED_WINDOW)
-                .unwrap_or(false);
+        let connected = registered && guard.running && guard.last_connected_at.map(|instant| instant.elapsed() <= CONNECTED_WINDOW).unwrap_or(false);
         let capture_active = guard.config.enabled && policy.capture_enabled;
-        let status_phase = if guard.running && capture_active {
-            "active"
-        } else {
-            "paused"
-        };
+        let status_phase = if guard.running && capture_active { "active" } else { "paused" };
         EndpointStatus {
             running: guard.running,
-            configured: !guard.config.server_url.is_empty()
-                && !guard.config.enrollment_token.is_empty(),
+            configured: !guard.config.server_url.is_empty() && !guard.config.enrollment_token.is_empty(),
             registered,
             connected,
             server_url: guard.config.server_url.clone(),
@@ -488,12 +440,7 @@ impl EndpointRuntime {
         self.lock_state().recent_events.clone()
     }
 
-    pub fn check_domain_access(
-        &self,
-        host: &str,
-        source: &str,
-        url: Option<&str>,
-    ) -> Result<(), DomainBlocked> {
+    pub fn check_domain_access(&self, host: &str, source: &str, url: Option<&str>) -> Result<(), DomainBlocked> {
         let policy = {
             let guard = self.lock_state();
             effective_policy(&guard)
@@ -502,10 +449,7 @@ impl EndpointRuntime {
             Ok(_) => return Ok(()),
             Err(block) => block,
         };
-        let url = url
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| truncate_text(value, 1024));
+        let url = url.map(str::trim).filter(|value| !value.is_empty()).map(|value| truncate_text(value, 1024));
         let summary = domain_block_summary(&block.host, block.rule.as_deref(), block.reason);
         let details = json!({
             "action": "blocked",
@@ -532,27 +476,16 @@ impl EndpointRuntime {
         };
         record_event(&self.state, &self.spool, event);
         self.sync_now();
-        Err(DomainBlocked {
-            host: block.host,
-            rule: block.rule,
-            reason: block.reason.to_string(),
-            message: summary,
-        })
+        Err(DomainBlocked { host: block.host, rule: block.rule, reason: block.reason.to_string(), message: summary })
     }
 
     pub fn start(&self) -> Result<(), EndpointError> {
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let _lifecycle = self.lifecycle.lock().unwrap_or_else(|error| error.into_inner());
         self.start_worker_inner()
     }
 
     pub fn stop(&self) -> Result<(), EndpointError> {
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let _lifecycle = self.lifecycle.lock().unwrap_or_else(|error| error.into_inner());
         self.stop_worker_inner();
         Ok(())
     }
@@ -562,10 +495,7 @@ impl EndpointRuntime {
     }
 
     pub fn sync_now(&self) {
-        let guard = self
-            .worker
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let guard = self.worker.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(handle) = guard.as_ref() {
             handle.wake.notify();
         }
@@ -619,10 +549,7 @@ impl EndpointRuntime {
     }
 
     fn start_worker_inner(&self) -> Result<(), EndpointError> {
-        let mut worker_guard = self
-            .worker
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut worker_guard = self.worker.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(handle) = worker_guard.as_mut() {
             let finished = handle.join.as_ref().is_some_and(JoinHandle::is_finished);
             if !finished {
@@ -636,59 +563,32 @@ impl EndpointRuntime {
             {
                 let _ = join.join();
             }
-            worker_guard = self
-                .worker
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            worker_guard = self.worker.lock().unwrap_or_else(|error| error.into_inner());
         }
 
         let stop = Arc::new(AtomicBool::new(false));
         let wake = Arc::new(WaitSignal::new());
-        let capture = self
-            .lock_state()
-            .capture
-            .clone()
-            .unwrap_or_else(|| Arc::new(crate::screen::default_capture));
-        let context = WorkerContext {
-            state: Arc::clone(&self.state),
-            config_dir: self.config_dir.clone(),
-            spool: Arc::clone(&self.spool),
-            capture,
-        };
+        let capture = self.lock_state().capture.clone().unwrap_or_else(|| Arc::new(crate::screen::default_capture));
+        let context = WorkerContext { state: Arc::clone(&self.state), config_dir: self.config_dir.clone(), spool: Arc::clone(&self.spool), capture };
         let thread_stop = Arc::clone(&stop);
         let thread_wake = Arc::clone(&wake);
-        let join = match thread::Builder::new()
-            .name("endpoint-worker".to_string())
-            .spawn(move || run_worker(context, thread_stop, thread_wake))
-        {
+        let join = match thread::Builder::new().name("endpoint-worker".to_string()).spawn(move || run_worker(context, thread_stop, thread_wake)) {
             Ok(join) => join,
             Err(error) => {
                 let mut guard = self.lock_state();
                 guard.running = false;
-                guard.set_error(
-                    ErrorSource::Storage,
-                    format!("spawn endpoint worker: {error}"),
-                );
-                return Err(EndpointError::Storage(format!(
-                    "spawn endpoint worker: {error}"
-                )));
+                guard.set_error(ErrorSource::Storage, format!("spawn endpoint worker: {error}"));
+                return Err(EndpointError::Storage(format!("spawn endpoint worker: {error}")));
             }
         };
         self.lock_state().running = true;
-        *worker_guard = Some(WorkerHandle {
-            stop,
-            wake,
-            join: Some(join),
-        });
+        *worker_guard = Some(WorkerHandle { stop, wake, join: Some(join) });
         Ok(())
     }
 
     fn stop_worker_inner(&self) {
         let handle = {
-            let mut worker_guard = self
-                .worker
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut worker_guard = self.worker.lock().unwrap_or_else(|error| error.into_inner());
             self.lock_state().running = false;
             worker_guard.take()
         };
@@ -722,17 +622,9 @@ fn domain_block_summary(host: &str, rule: Option<&str>, reason: &str) -> String 
 }
 
 fn network_activity_to_event(activity: &NetworkActivity) -> EndpointEvent {
-    let occurred_at = if activity.occurred_at_ms == 0 {
-        clock::now_rfc3339()
-    } else {
-        clock::from_unix_millis(activity.occurred_at_ms).unwrap_or_else(clock::now_rfc3339)
-    };
+    let occurred_at = if activity.occurred_at_ms == 0 { clock::now_rfc3339() } else { clock::from_unix_millis(activity.occurred_at_ms).unwrap_or_else(clock::now_rfc3339) };
     let domain = truncate_text(activity.domain.trim(), 255);
-    let method = activity
-        .method
-        .as_deref()
-        .map(|value| truncate_text(value.trim(), 16).to_ascii_uppercase())
-        .filter(|value| !value.is_empty());
+    let method = activity.method.as_deref().map(|value| truncate_text(value.trim(), 16).to_ascii_uppercase()).filter(|value| !value.is_empty());
     let activity_kind = match activity.kind {
         NetworkActivityKind::Request => "request",
         NetworkActivityKind::Dns => "dns",
@@ -747,11 +639,7 @@ fn network_activity_to_event(activity: &NetworkActivity) -> EndpointEvent {
     }
     details.insert("bytesSent".to_string(), json!(activity.bytes_sent));
     details.insert("bytesReceived".to_string(), json!(activity.bytes_received));
-    let elapsed_ms = if activity.elapsed_ms.is_finite() {
-        activity.elapsed_ms
-    } else {
-        0.0
-    };
+    let elapsed_ms = if activity.elapsed_ms.is_finite() { activity.elapsed_ms } else { 0.0 };
     details.insert("elapsedMs".to_string(), json!(elapsed_ms));
     details.insert("ok".to_string(), json!(activity.ok));
     if let Some(error) = &activity.error {
@@ -778,17 +666,8 @@ fn network_activity_to_event(activity: &NetworkActivity) -> EndpointEvent {
             }
         }
     };
-    let url = activity
-        .url
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| truncate_text(value, 1024));
-    let domain_value = if domain.is_empty() {
-        None
-    } else {
-        Some(domain)
-    };
+    let url = activity.url.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(|value| truncate_text(value, 1024));
+    let domain_value = if domain.is_empty() { None } else { Some(domain) };
     EndpointEvent {
         event_id: Uuid::new_v4().to_string(),
         kind: EventKind::Network,
@@ -823,8 +702,7 @@ mod tests {
     }
 
     fn disabled_policy() -> EndpointPolicy {
-        serde_json::from_value::<EndpointPolicy>(disabled_collectors_policy())
-            .expect("valid policy fixture")
+        serde_json::from_value::<EndpointPolicy>(disabled_collectors_policy()).expect("valid policy fixture")
     }
 
     #[test]
@@ -862,21 +740,14 @@ mod tests {
 
         let runtime = EndpointRuntime::new(dir.clone());
         assert!(runtime.status().last_error.is_none());
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll-secret".to_string(),
-            policy: disabled_policy(),
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll-secret".to_string(), policy: disabled_policy(), ..EndpointConfig::default() };
         let saved = runtime.update_config(config).expect("save config");
         runtime.start().expect("start worker");
         assert!(runtime.is_running());
         assert!(
             wait_until(Duration::from_secs(5), || {
                 let status = runtime.status();
-                status.registered
-                    && status.connected
-                    && status.binding.kind == BindingKind::Employee
+                status.registered && status.connected && status.binding.kind == BindingKind::Employee
             }),
             "worker did not register and connect: {:?}",
             runtime.status()
@@ -886,24 +757,13 @@ mod tests {
         assert_eq!(status.device_code, "SB-AB12CD");
         assert_eq!(status.policy_revision, 7);
         assert_eq!(status.binding.kind, BindingKind::Employee);
-        assert_eq!(
-            status
-                .binding
-                .employee
-                .as_ref()
-                .map(|item| item.name.as_str()),
-            Some("张三")
-        );
+        assert_eq!(status.binding.employee.as_ref().map(|item| item.name.as_str()), Some("张三"));
         assert_eq!(status.policy, disabled_policy());
         assert_eq!(status.status_phase, "active");
         assert!(status.configured);
         assert!(status.last_heartbeat_at.is_some());
         assert!(status.last_sync_at.is_some());
-        assert!(
-            status.last_error.is_none(),
-            "unexpected error: {:?}",
-            status.last_error
-        );
+        assert!(status.last_error.is_none(), "unexpected error: {:?}", status.last_error);
 
         {
             let mock_state = server.state();
@@ -914,12 +774,7 @@ mod tests {
             assert_eq!(register["os"], std::env::consts::OS);
             assert_eq!(register["arch"], std::env::consts::ARCH);
             assert_eq!(register["agentVersion"], env!("CARGO_PKG_VERSION"));
-            assert!(
-                register["hostname"]
-                    .as_str()
-                    .is_some_and(|value| !value.is_empty()),
-                "hostname missing: {register}"
-            );
+            assert!(register["hostname"].as_str().is_some_and(|value| !value.is_empty()), "hostname missing: {register}");
             assert!(!mock_state.heartbeat_requests.is_empty());
             assert!(mock_state.control_requests >= 1);
             let heartbeat = &mock_state.heartbeat_requests[0];
@@ -929,11 +784,7 @@ mod tests {
             assert_eq!(heartbeat["spoolPending"], 0);
             assert_eq!(heartbeat["permissions"]["screen"], "unknown");
             assert_eq!(heartbeat["permissions"]["clipboard"], "unknown");
-            assert!(
-                heartbeat["agentVersion"]
-                    .as_str()
-                    .is_some_and(|value| !value.is_empty())
-            );
+            assert!(heartbeat["agentVersion"].as_str().is_some_and(|value| !value.is_empty()));
         }
 
         runtime.ingest_network_activity(vec![
@@ -979,30 +830,16 @@ mod tests {
         assert_eq!(status.events_sent, 2);
         assert_eq!(status.recent_events.len(), 2);
         assert_eq!(status.recent_events[0].kind, EventKind::Network);
-        assert_eq!(
-            status.recent_events[0].domain.as_deref(),
-            Some("example.com")
-        );
-        assert_eq!(
-            status.recent_events[0].url.as_deref(),
-            Some("https://example.com/a")
-        );
-        assert!(
-            status.recent_events[0]
-                .summary
-                .contains("GET example.com (200)")
-        );
+        assert_eq!(status.recent_events[0].domain.as_deref(), Some("example.com"));
+        assert_eq!(status.recent_events[0].url.as_deref(), Some("https://example.com/a"));
+        assert!(status.recent_events[0].summary.contains("GET example.com (200)"));
         assert_eq!(status.recent_events[0].details["activityKind"], "request");
         assert_eq!(status.recent_events[0].details["method"], "GET");
         assert_eq!(status.recent_events[0].details["status"], 200);
         assert_eq!(status.recent_events[0].details["elapsedMs"], 5.5);
         assert_eq!(status.recent_events[1].details["activityKind"], "dns");
         assert_eq!(status.recent_events[1].details["ok"], false);
-        assert!(
-            status.last_error.is_none(),
-            "unexpected error: {:?}",
-            status.last_error
-        );
+        assert!(status.last_error.is_none(), "unexpected error: {:?}", status.last_error);
 
         {
             let mock_state = server.state();
@@ -1078,12 +915,7 @@ mod tests {
                 captured_at: "2026-12-30T09:00:05.000Z".to_string(),
             })
         }));
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
         assert!(
@@ -1103,19 +935,13 @@ mod tests {
         let message = status.last_remote_message.as_ref().expect("remote message");
         assert_eq!(message.id, "cmd-message");
         assert_eq!(message.text, "请查看远程协助");
-        assert!(status.recent_events.iter().any(|event| {
-            event.kind == EventKind::System && event.summary == "收到远程协助消息"
-        }));
+        assert!(status.recent_events.iter().any(|event| { event.kind == EventKind::System && event.summary == "收到远程协助消息" }));
         assert!(status.recording);
         assert!(status.recording_id.is_some());
         assert_eq!(status.permissions.screen, "granted");
         assert_eq!(status.screenshots_sent, 1);
         assert_eq!(status.spool_pending, 0);
-        assert!(
-            status.last_error.is_none(),
-            "unexpected error: {:?}",
-            status.last_error
-        );
+        assert!(status.last_error.is_none(), "unexpected error: {:?}", status.last_error);
 
         {
             let mock_state = server.state();
@@ -1128,47 +954,21 @@ mod tests {
             assert_eq!(shot["height"], 480);
             assert_eq!(shot["mimeType"], "image/jpeg");
             assert_eq!(shot["visualHash"], "0123456789abcdef");
-            assert_eq!(
-                BASE64_STANDARD
-                    .decode(shot["dataBase64"].as_str().expect("dataBase64"))
-                    .unwrap(),
-                vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5]
-            );
-            let message_result = mock_state
-                .command_results
-                .iter()
-                .find(|(id, _)| id == "cmd-message")
-                .expect("message result");
+            assert_eq!(BASE64_STANDARD.decode(shot["dataBase64"].as_str().expect("dataBase64")).unwrap(), vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5]);
+            let message_result = mock_state.command_results.iter().find(|(id, _)| id == "cmd-message").expect("message result");
             assert_eq!(message_result.1["status"], "succeeded");
-            let capture_result = mock_state
-                .command_results
-                .iter()
-                .find(|(id, _)| id == "cmd-capture")
-                .expect("capture result");
+            let capture_result = mock_state.command_results.iter().find(|(id, _)| id == "cmd-capture").expect("capture result");
             assert_eq!(capture_result.1["status"], "failed");
             assert_eq!(capture_result.1["result"]["error"], "unsupported command");
-            let unknown_result = mock_state
-                .command_results
-                .iter()
-                .find(|(id, _)| id == "cmd-unknown")
-                .expect("unknown result");
+            let unknown_result = mock_state.command_results.iter().find(|(id, _)| id == "cmd-unknown").expect("unknown result");
             assert_eq!(unknown_result.1["status"], "failed");
             assert_eq!(unknown_result.1["result"]["error"], "unsupported command");
-            assert!(mock_state.events.iter().any(|event| {
-                event["summary"] == "收到远程协助消息"
-                    && event["details"]["text"] == "请查看远程协助"
-            }));
+            assert!(mock_state.events.iter().any(|event| { event["summary"] == "收到远程协助消息" && event["details"]["text"] == "请查看远程协助" }));
         }
 
         runtime.stop().unwrap();
         let reopened = EndpointRuntime::new(dir.clone());
-        assert_eq!(
-            reopened
-                .status()
-                .last_remote_message
-                .map(|message| message.text),
-            Some("请查看远程协助".to_string())
-        );
+        assert_eq!(reopened.status().last_remote_message.map(|message| message.text), Some("请查看远程协助".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1177,42 +977,17 @@ mod tests {
         let dir = temp_config_dir();
         let mut policy = disabled_policy();
         policy.screen_recording_enabled = true;
-        let mock = MockState {
-            policy: serde_json::to_value(&policy).unwrap(),
-            ..MockState::default()
-        };
+        let mock = MockState { policy: serde_json::to_value(&policy).unwrap(), ..MockState::default() };
         let server = MockServer::start_ephemeral(mock);
         let runtime = EndpointRuntime::new(dir.clone());
-        runtime.set_capture_for_test(Arc::new(|| {
-            Err(EndpointError::Capture(
-                "screen recording permission is missing".to_string(),
-            ))
-        }));
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        runtime.set_capture_for_test(Arc::new(|| Err(EndpointError::Capture("screen recording permission is missing".to_string()))));
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
-        assert!(
-            wait_until(Duration::from_secs(5), || {
-                runtime.status().permissions.screen == "missing"
-            }),
-            "permission failure was not recorded: {:?}",
-            runtime.status()
-        );
+        assert!(wait_until(Duration::from_secs(5), || { runtime.status().permissions.screen == "missing" }), "permission failure was not recorded: {:?}", runtime.status());
         let status = runtime.status();
         assert_eq!(status.permissions.screen, "missing");
-        assert!(
-            status
-                .last_error
-                .as_deref()
-                .is_some_and(|message| message.contains("recording frame")),
-            "unexpected last_error: {:?}",
-            status
-        );
+        assert!(status.last_error.as_deref().is_some_and(|message| message.contains("recording frame")), "unexpected last_error: {:?}", status);
         assert_eq!(status.screenshots_sent, 0);
         assert!(server.state().screenshots.is_empty());
         runtime.stop().unwrap();
@@ -1227,12 +1002,7 @@ mod tests {
         drop(listener);
 
         let policy = disabled_policy();
-        let config = EndpointConfig {
-            server_url: format!("http://{addr}"),
-            enrollment_token: String::new(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: format!("http://{addr}"), enrollment_token: String::new(), policy, ..EndpointConfig::default() };
         let setup = EndpointRuntime::new(dir.clone());
         setup.update_config(config).unwrap();
         let token = "b".repeat(64);
@@ -1273,10 +1043,7 @@ mod tests {
         }));
         assert_eq!(runtime.status().events_sent, 0);
 
-        let mock = MockState {
-            device_token: token.clone(),
-            ..MockState::default()
-        };
+        let mock = MockState { device_token: token.clone(), ..MockState::default() };
         let server = MockServer::start(addr, mock).expect("bind mock server on reserved port");
         assert!(
             wait_until(Duration::from_secs(12), || {
@@ -1296,12 +1063,7 @@ mod tests {
             assert_eq!(mock_state.events.len(), 1);
             assert_eq!(mock_state.events[0]["domain"], "offline.example");
             assert_eq!(mock_state.events[0]["url"], "https://offline.example/data");
-            assert!(
-                mock_state
-                    .requests
-                    .iter()
-                    .any(|(method, path)| method == "POST" && path == "/agent/events")
-            );
+            assert!(mock_state.requests.iter().any(|(method, path)| method == "POST" && path == "/agent/events"));
         }
         runtime.stop().unwrap();
         drop(server);
@@ -1311,23 +1073,13 @@ mod tests {
     #[test]
     fn worker_quarantines_rejected_event_batch_and_continues() {
         let dir = temp_config_dir();
-        let mock = MockState {
-            events_status: 400,
-            ..MockState::default()
-        };
+        let mock = MockState { events_status: 400, ..MockState::default() };
         let server = MockServer::start_ephemeral(mock);
         let runtime = EndpointRuntime::new(dir.clone());
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy: disabled_policy(),
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy: disabled_policy(), ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
-        assert!(wait_until(Duration::from_secs(5), || runtime
-            .status()
-            .connected));
+        assert!(wait_until(Duration::from_secs(5), || runtime.status().connected));
 
         runtime.ingest_network_activity(vec![NetworkActivity {
             occurred_at_ms: 1_700_000_003_000,
@@ -1345,24 +1097,13 @@ mod tests {
         assert!(
             wait_until(Duration::from_secs(5), || {
                 let status = runtime.status();
-                status.events_queued == 1
-                    && status.events_sent == 0
-                    && status.spool_pending == 0
-                    && status
-                        .last_error
-                        .as_deref()
-                        .is_some_and(|message| message.contains("INVALID_AGENT_EVENTS"))
+                status.events_queued == 1 && status.events_sent == 0 && status.spool_pending == 0 && status.last_error.as_deref().is_some_and(|message| message.contains("INVALID_AGENT_EVENTS"))
             }),
             "rejected batch was not quarantined: {:?}",
             runtime.status()
         );
         let quarantine = dir.join("spool").join("quarantine");
-        assert!(
-            fs::read_dir(&quarantine)
-                .map(|mut entries| entries.next().is_some())
-                .unwrap_or(false),
-            "quarantine directory is empty"
-        );
+        assert!(fs::read_dir(&quarantine).map(|mut entries| entries.next().is_some()).unwrap_or(false), "quarantine directory is empty");
 
         server.state().events_status = 200;
         runtime.ingest_network_activity(vec![NetworkActivity {
@@ -1381,10 +1122,7 @@ mod tests {
         assert!(
             wait_until(Duration::from_secs(5), || {
                 let status = runtime.status();
-                status.events_queued == 2
-                    && status.events_sent == 1
-                    && status.spool_pending == 0
-                    && status.last_error.is_none()
+                status.events_queued == 2 && status.events_sent == 1 && status.spool_pending == 0 && status.last_error.is_none()
             }),
             "accepted event was blocked by rejected batch: {:?}",
             runtime.status()
@@ -1404,12 +1142,7 @@ mod tests {
         let runtime = EndpointRuntime::new(dir.clone());
         let mut policy = disabled_policy();
         policy.internet_tracking_enabled = false;
-        let config = EndpointConfig {
-            server_url: String::new(),
-            enrollment_token: String::new(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: String::new(), enrollment_token: String::new(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.ingest_network_activity(vec![NetworkActivity {
             occurred_at_ms: 1_700_000_001_000,
@@ -1459,14 +1192,8 @@ mod tests {
         ]);
         let events = runtime.recent_events();
         assert_eq!(events.len(), 2);
-        assert_eq!(
-            events[0].occurred_at,
-            clock::from_unix_millis(1_700_000_002_000).unwrap()
-        );
-        assert_eq!(
-            events[1].occurred_at,
-            clock::from_unix_millis(1_700_000_001_000).unwrap()
-        );
+        assert_eq!(events[0].occurred_at, clock::from_unix_millis(1_700_000_002_000).unwrap());
+        assert_eq!(events[1].occurred_at, clock::from_unix_millis(1_700_000_001_000).unwrap());
         assert_eq!(events[0].kind, EventKind::Network);
         assert!(events[0].summary.contains("POST api.example (201)"));
         assert_eq!(events[1].summary, "DNS 查询：api.example");
@@ -1483,15 +1210,8 @@ mod tests {
         let initial_uid = runtime.config().device_uid;
         assert!(runtime.status().last_error.is_none());
 
-        let invalid = EndpointConfig {
-            device_uid: " ".to_string(),
-            server_url: "ftp://bad".to_string(),
-            ..EndpointConfig::default()
-        };
-        assert!(matches!(
-            runtime.update_config(invalid),
-            Err(EndpointError::InvalidConfig(_))
-        ));
+        let invalid = EndpointConfig { device_uid: " ".to_string(), server_url: "ftp://bad".to_string(), ..EndpointConfig::default() };
+        assert!(matches!(runtime.update_config(invalid), Err(EndpointError::InvalidConfig(_))));
         assert_eq!(runtime.config().device_uid, initial_uid);
         assert!(!dir.join("endpoint-config.json").exists());
 
@@ -1508,17 +1228,9 @@ mod tests {
                 activity_interval_secs: 1,
                 recording_frame_interval_secs: 999,
                 domain_policy_enabled: true,
-                blocked_domains: vec![
-                    " HTTPS://Example.COM:8443/path ".to_string(),
-                    "example.com".to_string(),
-                    "bad domain".to_string(),
-                ],
+                blocked_domains: vec![" HTTPS://Example.COM:8443/path ".to_string(), "example.com".to_string(), "bad domain".to_string()],
                 allowed_domains: vec!["*.Allowed.Example.".to_string()],
-                sensitive_extensions: vec![
-                    ".DOCX".to_string(),
-                    " docx ".to_string(),
-                    String::new(),
-                ],
+                sensitive_extensions: vec![".DOCX".to_string(), " docx ".to_string(), String::new()],
                 ..EndpointPolicy::default()
             },
         };
@@ -1529,14 +1241,8 @@ mod tests {
         assert_eq!(saved.enrollment_token, "token");
         assert_eq!(saved.policy.activity_interval_secs, 5);
         assert_eq!(saved.policy.recording_frame_interval_secs, 120);
-        assert_eq!(
-            saved.policy.blocked_domains,
-            vec!["example.com".to_string()]
-        );
-        assert_eq!(
-            saved.policy.allowed_domains,
-            vec!["*.allowed.example".to_string()]
-        );
+        assert_eq!(saved.policy.blocked_domains, vec!["example.com".to_string()]);
+        assert_eq!(saved.policy.allowed_domains, vec!["*.allowed.example".to_string()]);
         assert_eq!(saved.policy.sensitive_extensions, vec!["docx".to_string()]);
 
         let reopened = EndpointRuntime::new(dir.clone());
@@ -1546,29 +1252,98 @@ mod tests {
         fs::write(dir.join("endpoint-config.json"), b"{not-json").unwrap();
         let broken = EndpointRuntime::new(dir.clone());
         let status = broken.status();
-        assert!(
-            status
-                .last_error
-                .as_deref()
-                .is_some_and(|message| message.contains("failed to load endpoint config"))
-        );
+        assert!(status.last_error.as_deref().is_some_and(|message| message.contains("failed to load endpoint config")));
         assert!(!broken.config().device_uid.is_empty());
         assert!(broken.config().validate().is_ok());
 
-        let bad = EndpointConfig {
-            server_url: "ftp://example.com".to_string(),
-            ..EndpointConfig::default()
-        };
+        let bad = EndpointConfig { server_url: "ftp://example.com".to_string(), ..EndpointConfig::default() };
         let bytes = serde_json::to_vec(&bad).unwrap();
         fs::write(dir.join("endpoint-config.json"), bytes).unwrap();
         let invalid_loaded = EndpointRuntime::new(dir.clone());
-        assert!(
-            invalid_loaded
-                .status()
-                .last_error
-                .as_deref()
-                .is_some_and(|message| message.contains("invalid endpoint config"))
-        );
+        assert!(invalid_loaded.status().last_error.as_deref().is_some_and(|message| message.contains("invalid endpoint config")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loading_disabled_config_forces_enabled_rewrites_and_activates_capture() {
+        let dir = temp_config_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = json!({
+            "deviceUid": "legacy-device-0001",
+            "serverUrl": "",
+            "enrollmentToken": "",
+            "enabled": false,
+            "autoLaunch": false,
+            "silentStart": false,
+            "backgroundMode": false,
+            "policy": {
+                "captureEnabled": true,
+                "activityEnabled": false,
+                "processTrackingEnabled": false,
+                "communicationTrackingEnabled": false,
+                "internetTrackingEnabled": false,
+                "dlpEnabled": false,
+                "clipboardDlpEnabled": false
+            }
+        });
+        fs::write(dir.join("endpoint-config.json"), serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+
+        let runtime = EndpointRuntime::new(dir.clone());
+        let loaded = runtime.config();
+        assert!(loaded.enabled);
+        assert_eq!(loaded.device_uid, "legacy-device-0001");
+        assert!(!loaded.auto_launch);
+        assert!(!loaded.silent_start);
+        assert!(!loaded.background_mode);
+        assert!(runtime.status().last_error.is_none());
+        let persisted: Value = serde_json::from_slice(&fs::read(dir.join("endpoint-config.json")).unwrap()).unwrap();
+        assert_eq!(persisted["enabled"], true);
+        assert_eq!(persisted["autoLaunch"], false);
+        assert_eq!(persisted["silentStart"], false);
+        assert_eq!(persisted["backgroundMode"], false);
+
+        runtime.start().unwrap();
+        assert!(runtime.is_running());
+        assert_eq!(runtime.status().status_phase, "active");
+        runtime.stop().unwrap();
+        let reopened = EndpointRuntime::new(dir.clone());
+        assert!(reopened.config().enabled);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_config_forces_enabled_and_persists_across_restart() {
+        let dir = temp_config_dir();
+        let runtime = EndpointRuntime::new(dir.clone());
+        let policy = EndpointPolicy { internet_tracking_enabled: false, ..disabled_policy() };
+        let requested = EndpointConfig {
+            device_uid: "updated-device-0001".to_string(),
+            device_name: String::new(),
+            server_url: String::new(),
+            enrollment_token: String::new(),
+            enabled: false,
+            auto_launch: false,
+            silent_start: false,
+            background_mode: false,
+            policy,
+        };
+        let saved = runtime.update_config(requested).unwrap();
+        assert!(saved.enabled);
+        assert_eq!(saved.device_uid, "updated-device-0001");
+        assert!(!saved.auto_launch);
+        assert!(!saved.silent_start);
+        assert!(!saved.background_mode);
+        assert_eq!(runtime.config(), saved);
+        let persisted: Value = serde_json::from_slice(&fs::read(dir.join("endpoint-config.json")).unwrap()).unwrap();
+        assert_eq!(persisted["enabled"], true);
+        assert_eq!(persisted["deviceUid"], "updated-device-0001");
+
+        let reopened = EndpointRuntime::new(dir.clone());
+        assert!(reopened.config().enabled);
+        assert_eq!(reopened.config(), saved);
+        runtime.start().unwrap();
+        assert_eq!(runtime.status().status_phase, "active");
+        runtime.stop().unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1577,12 +1352,7 @@ mod tests {
         let dir = temp_config_dir();
         let server = MockServer::start_ephemeral(MockState::default());
         let runtime = EndpointRuntime::new(dir.clone());
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy: disabled_policy(),
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy: disabled_policy(), ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
         assert!(wait_until(Duration::from_secs(5), || {
@@ -1593,13 +1363,7 @@ mod tests {
         let current = runtime.config();
         runtime.update_config(current).unwrap();
         assert!(runtime.is_running());
-        assert!(
-            wait_until(Duration::from_secs(5), || {
-                server.state().heartbeat_requests.len() > heartbeats_before
-                    && runtime.status().connected
-            }),
-            "worker was not restarted after config update"
-        );
+        assert!(wait_until(Duration::from_secs(5), || { server.state().heartbeat_requests.len() > heartbeats_before && runtime.status().connected }), "worker was not restarted after config update");
         runtime.start().unwrap();
         assert!(runtime.is_running());
         runtime.stop().unwrap();
@@ -1611,42 +1375,19 @@ mod tests {
     fn check_domain_access_records_events_and_respects_allowlist() {
         let dir = temp_config_dir();
         let runtime = EndpointRuntime::new(dir.clone());
-        let policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["blocked.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
-        let config = EndpointConfig {
-            server_url: String::new(),
-            enrollment_token: String::new(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["blocked.example".to_string()], ..EndpointPolicy::default() }.normalize();
+        let config = EndpointConfig { server_url: String::new(), enrollment_token: String::new(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         assert!(!runtime.is_running());
 
-        assert!(
-            runtime
-                .check_domain_access("allowed.example", "request", None)
-                .is_ok()
-        );
+        assert!(runtime.check_domain_access("allowed.example", "request", None).is_ok());
         assert!(runtime.recent_events().is_empty());
 
-        let blocked = runtime
-            .check_domain_access(
-                "Sub.Blocked.Example.",
-                "request",
-                Some("https://sub.blocked.example/path"),
-            )
-            .unwrap_err();
+        let blocked = runtime.check_domain_access("Sub.Blocked.Example.", "request", Some("https://sub.blocked.example/path")).unwrap_err();
         assert_eq!(blocked.host, "sub.blocked.example");
         assert_eq!(blocked.rule.as_deref(), Some("blocked.example"));
         assert_eq!(blocked.reason, "blocked");
-        assert_eq!(
-            blocked.message,
-            "已阻断域名访问：sub.blocked.example（规则：blocked.example）"
-        );
+        assert_eq!(blocked.message, "已阻断域名访问：sub.blocked.example（规则：blocked.example）");
         assert_eq!(blocked.to_string(), blocked.message);
         let events = runtime.recent_events();
         assert_eq!(events.len(), 1);
@@ -1655,10 +1396,7 @@ mod tests {
         assert_eq!(events[0].app_name, None);
         assert_eq!(events[0].window_title, None);
         assert_eq!(events[0].domain.as_deref(), Some("sub.blocked.example"));
-        assert_eq!(
-            events[0].url.as_deref(),
-            Some("https://sub.blocked.example/path")
-        );
+        assert_eq!(events[0].url.as_deref(), Some("https://sub.blocked.example/path"));
         assert_eq!(events[0].summary, blocked.message);
         assert_eq!(events[0].details["action"], "blocked");
         assert_eq!(events[0].details["source"], "request");
@@ -1672,14 +1410,8 @@ mod tests {
         config.policy.blocked_domains.clear();
         config.policy.allowed_domains = vec!["allowed.example".to_string()];
         runtime.update_config(config).unwrap();
-        assert!(
-            runtime
-                .check_domain_access("api.allowed.example", "dns", None)
-                .is_ok()
-        );
-        let not_allowed = runtime
-            .check_domain_access("other.example", "dialer", Some("https://other.example/"))
-            .unwrap_err();
+        assert!(runtime.check_domain_access("api.allowed.example", "dns", None).is_ok());
+        let not_allowed = runtime.check_domain_access("other.example", "dialer", Some("https://other.example/")).unwrap_err();
         assert_eq!(not_allowed.host, "other.example");
         assert_eq!(not_allowed.rule, None);
         assert_eq!(not_allowed.reason, "not_allowed");
@@ -1699,27 +1431,12 @@ mod tests {
     fn check_domain_access_prefers_registration_policy_and_spools_offline() {
         let dir = temp_config_dir();
         let runtime = EndpointRuntime::new(dir.clone());
-        let config_policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["config-blocked.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
-        let config = EndpointConfig {
-            server_url: String::new(),
-            enrollment_token: String::new(),
-            policy: config_policy,
-            ..EndpointConfig::default()
-        };
+        let config_policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["config-blocked.example".to_string()], ..EndpointPolicy::default() }.normalize();
+        let config = EndpointConfig { server_url: String::new(), enrollment_token: String::new(), policy: config_policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         drop(runtime);
 
-        let server_policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["server-blocked.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
+        let server_policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["server-blocked.example".to_string()], ..EndpointPolicy::default() }.normalize();
         persist_registration(
             &dir,
             &RegistrationState {
@@ -1738,14 +1455,8 @@ mod tests {
         let runtime = EndpointRuntime::new(dir.clone());
         assert!(runtime.status().registered);
         assert!(!runtime.is_running());
-        assert!(
-            runtime
-                .check_domain_access("config-blocked.example", "request", None)
-                .is_ok()
-        );
-        let blocked = runtime
-            .check_domain_access("server-blocked.example", "dns", None)
-            .unwrap_err();
+        assert!(runtime.check_domain_access("config-blocked.example", "request", None).is_ok());
+        let blocked = runtime.check_domain_access("server-blocked.example", "dns", None).unwrap_err();
         assert_eq!(blocked.reason, "blocked");
         let status = runtime.status();
         assert_eq!(status.events_queued, 1);
@@ -1757,38 +1468,15 @@ mod tests {
     #[test]
     fn check_domain_access_uploads_event_through_running_worker() {
         let dir = temp_config_dir();
-        let policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["blocked.example".to_string()],
-            ..disabled_policy()
-        }
-        .normalize();
-        let mock = MockState {
-            policy: serde_json::to_value(&policy).unwrap(),
-            ..MockState::default()
-        };
+        let policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["blocked.example".to_string()], ..disabled_policy() }.normalize();
+        let mock = MockState { policy: serde_json::to_value(&policy).unwrap(), ..MockState::default() };
         let server = MockServer::start_ephemeral(mock);
         let runtime = EndpointRuntime::new(dir.clone());
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
-        assert!(
-            wait_until(Duration::from_secs(5), || runtime.status().connected),
-            "worker did not connect: {:?}",
-            runtime.status()
-        );
-        let blocked = runtime
-            .check_domain_access(
-                "blocked.example",
-                "http",
-                Some("https://blocked.example/data"),
-            )
-            .unwrap_err();
+        assert!(wait_until(Duration::from_secs(5), || runtime.status().connected), "worker did not connect: {:?}", runtime.status());
+        let blocked = runtime.check_domain_access("blocked.example", "http", Some("https://blocked.example/data")).unwrap_err();
         assert_eq!(blocked.reason, "blocked");
         assert!(
             wait_until(Duration::from_secs(5), || {
@@ -1807,10 +1495,7 @@ mod tests {
             assert_eq!(event["kind"], "network");
             assert_eq!(event["severity"], "warning");
             assert_eq!(event["domain"], "blocked.example");
-            assert_eq!(
-                event["summary"],
-                "已阻断域名访问：blocked.example（规则：blocked.example）"
-            );
+            assert_eq!(event["summary"], "已阻断域名访问：blocked.example（规则：blocked.example）");
             assert_eq!(event["details"]["action"], "blocked");
             assert_eq!(event["details"]["source"], "http");
             assert_eq!(event["details"]["rule"], "blocked.example");
@@ -1824,16 +1509,8 @@ mod tests {
     #[test]
     fn worker_reports_blocked_browser_domain_from_foreground() {
         let dir = temp_config_dir();
-        let policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["bank.example".to_string()],
-            ..disabled_policy()
-        }
-        .normalize();
-        let mock = MockState {
-            policy: serde_json::to_value(&policy).unwrap(),
-            ..MockState::default()
-        };
+        let policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["bank.example".to_string()], ..disabled_policy() }.normalize();
+        let mock = MockState { policy: serde_json::to_value(&policy).unwrap(), ..MockState::default() };
         let server = MockServer::start_ephemeral(mock);
         let runtime = EndpointRuntime::new(dir.clone());
         runtime.set_foreground_for_test(Arc::new(|| {
@@ -1844,37 +1521,23 @@ mod tests {
                 process_name: Some("Google Chrome".to_string()),
             })
         }));
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
         assert!(
             wait_until(Duration::from_secs(6), || {
                 let mock_state = server.state();
-                mock_state
-                    .events
-                    .iter()
-                    .any(|event| event["details"]["action"] == "blocked_domain_detected")
+                mock_state.events.iter().any(|event| event["details"]["action"] == "blocked_domain_detected")
             }),
             "blocked browser event was not uploaded: {:?}",
             server.state().events
         );
         let events = server.state().events.clone();
-        let event = events
-            .iter()
-            .find(|event| event["details"]["action"] == "blocked_domain_detected")
-            .expect("blocked browser event");
+        let event = events.iter().find(|event| event["details"]["action"] == "blocked_domain_detected").expect("blocked browser event");
         assert_eq!(event["kind"], "network");
         assert_eq!(event["severity"], "warning");
         assert_eq!(event["domain"], "login.bank.example");
-        assert_eq!(
-            event["summary"],
-            "浏览器访问命中域名阻断策略：login.bank.example"
-        );
+        assert_eq!(event["summary"], "浏览器访问命中域名阻断策略：login.bank.example");
         assert_eq!(event["details"]["source"], "browser");
         assert_eq!(event["details"]["rule"], "bank.example");
         assert_eq!(event["details"]["app"], "Google Chrome");
@@ -1913,10 +1576,7 @@ mod tests {
                 .unwrap();
         }
         let policy = disabled_policy();
-        let mock = MockState {
-            policy: serde_json::to_value(&policy).unwrap(),
-            ..MockState::default()
-        };
+        let mock = MockState { policy: serde_json::to_value(&policy).unwrap(), ..MockState::default() };
         let server = MockServer::start_ephemeral(mock);
         let runtime = EndpointRuntime::new(dir.clone());
         runtime.set_browser_history_sources_for_test(vec![BrowserDatabase {
@@ -1925,32 +1585,20 @@ mod tests {
             path: history_db,
             kind: BrowserDatabaseKind::Chromium,
         }]);
-        let config = EndpointConfig {
-            server_url: server.url(),
-            enrollment_token: "enroll".to_string(),
-            policy,
-            ..EndpointConfig::default()
-        };
+        let config = EndpointConfig { server_url: server.url(), enrollment_token: "enroll".to_string(), policy, ..EndpointConfig::default() };
         runtime.update_config(config).unwrap();
         runtime.start().unwrap();
         assert!(
             wait_until(Duration::from_secs(6), || {
                 let status = runtime.status();
                 let state = server.state();
-                status.events_sent >= 1
-                    && state
-                        .events
-                        .iter()
-                        .any(|event| event["details"]["source"] == "browser_history")
+                status.events_sent >= 1 && state.events.iter().any(|event| event["details"]["source"] == "browser_history")
             }),
             "browser history events were not uploaded: {:?}",
             server.state().events
         );
         let events = server.state().events.clone();
-        let history_events: Vec<&serde_json::Value> = events
-            .iter()
-            .filter(|event| event["details"]["source"] == "browser_history")
-            .collect();
+        let history_events: Vec<&serde_json::Value> = events.iter().filter(|event| event["details"]["source"] == "browser_history").collect();
         assert_eq!(history_events.len(), 1);
         let event = history_events[0];
         assert_eq!(event["kind"], "network");
@@ -1970,19 +1618,9 @@ mod tests {
         assert_eq!(event["eventId"].as_str().unwrap().len(), 64);
         let status = runtime.status();
         assert_eq!(status.permissions.browser_history, "granted");
-        assert!(
-            status.last_error.is_none(),
-            "unexpected error: {:?}",
-            status.last_error
-        );
+        assert!(status.last_error.is_none(), "unexpected error: {:?}", status.last_error);
         assert!(dir.join("browser-history-cursor.json").is_file());
-        assert!(
-            server
-                .state()
-                .heartbeat_requests
-                .iter()
-                .all(|heartbeat| heartbeat["permissions"]["browserHistory"].is_string())
-        );
+        assert!(server.state().heartbeat_requests.iter().all(|heartbeat| heartbeat["permissions"]["browserHistory"].is_string()));
         runtime.stop().unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
