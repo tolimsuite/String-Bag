@@ -1,0 +1,26 @@
+[package]
+name = "smooth-platform"
+description = "Everything the shell asks of Windows, one module per feature"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+smooth-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-core.workspace = true
+windows-collections.workspace = true
+windows-future.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+aes-gcm = "0.10"
+arboard = "3.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "ico"] }
+libc = "0.2"
+serde_json.workspace = true
+sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["disk", "gpu", "network", "system"] }
