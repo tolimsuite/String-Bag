@@ -1,25 +1,6 @@
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
 *.local
-
-/src/.umi
-/src/.umi-production
-/src/.umi-test
-/.umi
-/.umi-production
-/.umi-test
-/.mfsu
-.swc
-.turbopack
 
 target/
 
@@ -32,4 +13,3 @@ target/
 *.njsproj
 *.sln
 *.sw?
-vendor/queen/Cargo.lock

@@ -1,9 +1,0 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-
-export function callCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return invoke<T>(command, args);
-}
-
-export function isTauriRuntime(): boolean {
-  return isTauri();
-}
