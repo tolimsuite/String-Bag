@@ -60,9 +60,7 @@ impl KcpConfig {
     }
 
     pub fn effective_mtu(&self) -> usize {
-        self.crypto
-            .as_ref()
-            .map_or(self.mtu, |c| self.mtu.saturating_sub(c.overhead()))
+        self.crypto.as_ref().map_or(self.mtu, |c| self.mtu.saturating_sub(c.overhead()))
     }
 
     pub fn nodelay(mut self, nodelay: bool, interval: u32, resend: u32, nc: bool) -> Self {

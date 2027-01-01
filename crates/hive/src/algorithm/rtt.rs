@@ -12,12 +12,7 @@ struct MinWindow {
 
 impl MinWindow {
     fn new(window: Duration) -> Self {
-        Self {
-            window,
-            current_min: Duration::MAX,
-            previous_min: Duration::MAX,
-            current_start: None,
-        }
+        Self { window, current_min: Duration::MAX, previous_min: Duration::MAX, current_start: None }
     }
 
     fn update(&mut self, sample: Duration, now: Instant) -> Duration {
@@ -64,14 +59,7 @@ impl Default for RttEstimator {
 
 impl RttEstimator {
     pub fn new(min_rtt_window: Duration) -> Self {
-        Self {
-            srtt_ms: None,
-            rttvar_ms: 0.0,
-            jitter_ms: 0.0,
-            latest_ms: 0.0,
-            samples: 0,
-            base: MinWindow::new(min_rtt_window),
-        }
+        Self { srtt_ms: None, rttvar_ms: 0.0, jitter_ms: 0.0, latest_ms: 0.0, samples: 0, base: MinWindow::new(min_rtt_window) }
     }
 
     pub fn sample(&mut self, rtt: Duration, now: Instant) {

@@ -15,8 +15,7 @@ fn collect_files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
-    let manifest_dir =
-        PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let vendor = manifest_dir.join("..").join("..").join("vendor");
     let nest = vendor.join("nest");
     let trochilus = vendor.join("trochilus");

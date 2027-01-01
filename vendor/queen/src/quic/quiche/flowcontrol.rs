@@ -20,15 +20,7 @@ pub struct FlowControl {
 
 impl FlowControl {
     pub fn new(max_data: u64, window: u64, max_window: u64) -> Self {
-        Self {
-            max_data,
-
-            window: std::cmp::min(window, max_window),
-
-            max_window,
-
-            ..Default::default()
-        }
+        Self { max_data, window: std::cmp::min(window, max_window), max_window, ..Default::default() }
     }
 
     pub fn window(&self) -> u64 {

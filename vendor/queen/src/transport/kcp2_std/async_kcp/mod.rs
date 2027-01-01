@@ -82,19 +82,10 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
             run_callback_actor(conv, cmd_rx, shutdown_rx, output_clone).await;
         });
 
-        Self {
-            handle: KcpHandle::new(cmd_tx, shutdown_tx.clone()),
-            _shutdown_tx: shutdown_tx,
-            _phantom: PhantomData,
-        }
+        Self { handle: KcpHandle::new(cmd_tx, shutdown_tx.clone()), _shutdown_tx: shutdown_tx, _phantom: PhantomData }
     }
 
-    pub(crate) fn new_with_transport(
-        actor_config: &ActorConfig,
-        transport: Arc<dyn KcpTransport>,
-        peer: SocketAddr,
-        connected: bool,
-    ) -> Self {
+    pub(crate) fn new_with_transport(actor_config: &ActorConfig, transport: Arc<dyn KcpTransport>, peer: SocketAddr, connected: bool) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel(actor_config.channel_capacity);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
@@ -111,15 +102,8 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
             actor_config.output_queue_size,
         );
 
-        actor.kcp_mut().set_nodelay(
-            actor_config.nodelay,
-            actor_config.interval,
-            actor_config.resend,
-            actor_config.nc,
-        );
-        actor
-            .kcp_mut()
-            .set_wndsize(actor_config.sndwnd, actor_config.rcvwnd);
+        actor.kcp_mut().set_nodelay(actor_config.nodelay, actor_config.interval, actor_config.resend, actor_config.nc);
+        actor.kcp_mut().set_wndsize(actor_config.sndwnd, actor_config.rcvwnd);
         if let Err(e) = actor.kcp_mut().set_mtu(actor_config.mtu) {
             log::error!("Failed to set MTU to {}: {e}", actor_config.mtu);
         }
@@ -131,11 +115,7 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
             actor.run().await;
         });
 
-        Self {
-            handle: KcpHandle::new(cmd_tx, shutdown_tx.clone()),
-            _shutdown_tx: shutdown_tx,
-            _phantom: PhantomData,
-        }
+        Self { handle: KcpHandle::new(cmd_tx, shutdown_tx.clone()), _shutdown_tx: shutdown_tx, _phantom: PhantomData }
     }
 
     pub async fn input(&self, data: &[u8]) -> Result<usize> {
@@ -154,14 +134,8 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
         self.handle.send_and_wait_ack(data).await
     }
 
-    pub async fn send_and_wait_ack_with_timeout(
-        &self,
-        data: &[u8],
-        timeout: Duration,
-    ) -> Result<()> {
-        self.handle
-            .send_and_wait_ack_with_timeout(data, timeout)
-            .await
+    pub async fn send_and_wait_ack_with_timeout(&self, data: &[u8], timeout: Duration) -> Result<()> {
+        self.handle.send_and_wait_ack_with_timeout(data, timeout).await
     }
 
     pub async fn wait_all_sent(&self) -> Result<()> {
@@ -175,10 +149,7 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
     pub async fn try_recv(&self, buf: &mut [u8]) -> Result<usize> {
         let data = self.handle.try_recv().await?;
         if data.len() > buf.len() {
-            return Err(KcpError::BufferTooSmall {
-                required: data.len(),
-                available: buf.len(),
-            });
+            return Err(KcpError::BufferTooSmall { required: data.len(), available: buf.len() });
         }
         buf[..data.len()].copy_from_slice(&data);
         Ok(data.len())
@@ -187,10 +158,7 @@ impl<Output: KcpOutput + Send + 'static> AsyncKcp<Output> {
     pub async fn recv(&self, buf: &mut [u8]) -> Result<usize> {
         let data = self.handle.recv().await?;
         if data.len() > buf.len() {
-            return Err(KcpError::BufferTooSmall {
-                required: data.len(),
-                available: buf.len(),
-            });
+            return Err(KcpError::BufferTooSmall { required: data.len(), available: buf.len() });
         }
         buf[..data.len()].copy_from_slice(&data);
         Ok(data.len())

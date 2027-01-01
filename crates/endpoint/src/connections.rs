@@ -43,13 +43,7 @@ pub(crate) struct ConnectionEntry {
 
 impl ConnectionEntry {
     fn key(&self) -> ConnectionKey {
-        ConnectionKey {
-            pid: self.pid,
-            process_name: self.process_name.clone(),
-            remote_address: self.remote_address.clone(),
-            remote_port: self.remote_port,
-            protocol: self.protocol.clone(),
-        }
+        ConnectionKey { pid: self.pid, process_name: self.process_name.clone(), remote_address: self.remote_address.clone(), remote_port: self.remote_port, protocol: self.protocol.clone() }
     }
 }
 
@@ -67,11 +61,7 @@ impl ConnectionTracker {
         self.update_limited(current, MAX_NEW_CONNECTIONS_PER_POLL)
     }
 
-    pub(crate) fn update_limited(
-        &mut self,
-        current: Vec<ConnectionEntry>,
-        max_per_poll: usize,
-    ) -> Vec<ConnectionEntry> {
+    pub(crate) fn update_limited(&mut self, current: Vec<ConnectionEntry>, max_per_poll: usize) -> Vec<ConnectionEntry> {
         let mut current_by_key = BTreeMap::new();
         for entry in current {
             current_by_key.entry(entry.key()).or_insert(entry);
@@ -96,13 +86,7 @@ pub(crate) fn connection_event(entry: &ConnectionEntry) -> EndpointEvent {
     let process_name = truncate_text(&entry.process_name, MAX_PROCESS_NAME_CHARS);
     let local_address = truncate_text(&entry.local_address, MAX_ADDRESS_CHARS);
     let remote_address = truncate_text(&entry.remote_address, MAX_ADDRESS_CHARS);
-    let summary = truncate_text(
-        &format!(
-            "软件联网：{process_name} → {remote_address}:{}",
-            entry.remote_port
-        ),
-        MAX_SUMMARY_CHARS,
-    );
+    let summary = truncate_text(&format!("软件联网：{process_name} → {remote_address}:{}", entry.remote_port), MAX_SUMMARY_CHARS);
     EndpointEvent {
         event_id: Uuid::new_v4().to_string(),
         kind: EventKind::Network,
@@ -139,25 +123,13 @@ struct CommandOutput {
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn run_command(program: &str, args: &[&str], timeout: Duration) -> Result<CommandOutput, String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("spawn {program}: {error}"))?;
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| format!("{program}: stdout pipe unavailable"))?;
+    let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|error| format!("spawn {program}: {error}"))?;
+    let mut stdout = child.stdout.take().ok_or_else(|| format!("{program}: stdout pipe unavailable"))?;
     let (sender, receiver) = mpsc::channel();
     let program_name = program.to_string();
     let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
-        let result = stdout
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("read {program_name} stdout: {error}"))
-            .map(|_| bytes);
+        let result = stdout.read_to_end(&mut bytes).map_err(|error| format!("read {program_name} stdout: {error}")).map(|_| bytes);
         let _ = sender.send(result);
     });
     let deadline = Instant::now() + timeout;
@@ -170,10 +142,7 @@ fn run_command(program: &str, args: &[&str], timeout: Duration) -> Result<Comman
                     let _ = child.wait();
                     drop(receiver);
                     let _ = reader.join();
-                    return Err(format!(
-                        "{program} timed out after {}ms",
-                        timeout.as_millis()
-                    ));
+                    return Err(format!("{program} timed out after {}ms", timeout.as_millis()));
                 }
                 thread::sleep(Duration::from_millis(10));
             }
@@ -199,11 +168,7 @@ fn run_command(program: &str, args: &[&str], timeout: Duration) -> Result<Comman
         Err(_) => return Err(format!("read {program} stdout timed out")),
     };
     let stdout = String::from_utf8_lossy(&bytes).into_owned();
-    Ok(CommandOutput {
-        success: status.success(),
-        code: status.code(),
-        stdout,
-    })
+    Ok(CommandOutput { success: status.success(), code: status.code(), stdout })
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -345,17 +310,10 @@ fn parse_ss_users(text: &str) -> Vec<(String, u32)> {
         let next_entry = tail.find("(\"").unwrap_or(tail.len());
         let segment = &tail[..next_entry];
         if let Some(pid_index) = segment.find("pid=") {
-            let digits: String = segment[pid_index + 4..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
+            let digits: String = segment[pid_index + 4..].chars().take_while(char::is_ascii_digit).collect();
             if let Ok(pid) = digits.parse::<u32>() {
                 let name = raw_name.replace("\\\"", "\"").replace("\\\\", "\\");
-                let name = if name.trim().is_empty() {
-                    "unknown".to_string()
-                } else {
-                    name
-                };
+                let name = if name.trim().is_empty() { "unknown".to_string() } else { name };
                 results.push((name, pid));
             }
         }
@@ -513,19 +471,9 @@ fn split_host_port(token: &str) -> Option<(String, u16)> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn collect_connections() -> Result<Vec<ConnectionEntry>, String> {
-    let output = run_command(
-        "lsof",
-        &["-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn"],
-        COMMAND_TIMEOUT,
-    )?;
+    let output = run_command("lsof", &["-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn"], COMMAND_TIMEOUT)?;
     if !output.success && output.code != Some(1) {
-        return Err(format!(
-            "lsof exited with status {}",
-            output
-                .code
-                .map(|code| code.to_string())
-                .unwrap_or_else(|| "signal".to_string())
-        ));
+        return Err(format!("lsof exited with status {}", output.code.map(|code| code.to_string()).unwrap_or_else(|| "signal".to_string())));
     }
     Ok(parse_lsof(&output.stdout))
 }
@@ -534,13 +482,7 @@ pub(crate) fn collect_connections() -> Result<Vec<ConnectionEntry>, String> {
 pub(crate) fn collect_connections() -> Result<Vec<ConnectionEntry>, String> {
     let ss_failure = match run_command("ss", &["-tunpH", "state", "established"], COMMAND_TIMEOUT) {
         Ok(output) if output.success => return Ok(parse_ss(&output.stdout)),
-        Ok(output) => format!(
-            "ss exited with status {}",
-            output
-                .code
-                .map(|code| code.to_string())
-                .unwrap_or_else(|| "signal".to_string())
-        ),
+        Ok(output) => format!("ss exited with status {}", output.code.map(|code| code.to_string()).unwrap_or_else(|| "signal".to_string())),
         Err(error) => error,
     };
     match collect_proc_net_tcp() {
@@ -580,27 +522,11 @@ fn collect_proc_net_tcp() -> Result<Vec<ConnectionEntry>, String> {
 pub(crate) fn collect_connections() -> Result<Vec<ConnectionEntry>, String> {
     let output = run_command("netstat", &["-ano", "-p", "tcp"], COMMAND_TIMEOUT)?;
     if !output.success {
-        return Err(format!(
-            "netstat exited with status {}",
-            output
-                .code
-                .map(|code| code.to_string())
-                .unwrap_or_else(|| "signal".to_string())
-        ));
+        return Err(format!("netstat exited with status {}", output.code.map(|code| code.to_string()).unwrap_or_else(|| "signal".to_string())));
     }
     let mut entries = parse_netstat(&output.stdout);
-    let system =
-        sysinfo::System::new_all().map_err(|error| format!("refresh processes: {error}"))?;
-    let names: HashMap<u32, String> = system
-        .processes()
-        .values()
-        .map(|process| {
-            (
-                process.pid().as_u32(),
-                process.name().to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
+    let system = sysinfo::System::new_all().map_err(|error| format!("refresh processes: {error}"))?;
+    let names: HashMap<u32, String> = system.processes().values().map(|process| (process.pid().as_u32(), process.name().to_string_lossy().into_owned())).collect();
     apply_process_names(&mut entries, &names);
     Ok(entries)
 }
@@ -640,10 +566,7 @@ mod tests {
         assert_eq!(entries[0].remote_port, 443);
         assert_eq!(entries[0].protocol, "tcp");
         assert_eq!(entries[0].state, "ESTABLISHED");
-        assert_eq!(
-            entries[1].remote_address,
-            "2606:2800:220:1:248:1893:25c8:1946"
-        );
+        assert_eq!(entries[1].remote_address, "2606:2800:220:1:248:1893:25c8:1946");
         assert_eq!(entries[1].local_address, "fe80::1");
         assert_eq!(entries[2].pid, 202);
         assert_eq!(entries[2].process_name, "code helper (Renderer)");
@@ -685,10 +608,7 @@ mod tests {
         assert_eq!(entries[1].pid, 5678);
         assert_eq!(entries[1].local_address, "::1");
         assert_eq!(entries[1].remote_address, "2001:db8::1");
-        let names = HashMap::from([
-            (1234_u32, "chrome.exe".to_string()),
-            (5678_u32, "msedge.exe".to_string()),
-        ]);
+        let names = HashMap::from([(1234_u32, "chrome.exe".to_string()), (5678_u32, "msedge.exe".to_string())]);
         apply_process_names(&mut entries, &names);
         assert_eq!(entries[0].process_name, "chrome.exe");
         assert_eq!(entries[1].process_name, "msedge.exe");
@@ -720,22 +640,13 @@ mod tests {
     #[test]
     fn tracker_emits_only_new_connections_and_reemits_after_removal() {
         let mut tracker = ConnectionTracker::new();
-        let first = tracker.update(vec![
-            entry(10, "curl", "93.184.216.34", 443),
-            entry(11, "ssh", "10.0.0.5", 22),
-        ]);
+        let first = tracker.update(vec![entry(10, "curl", "93.184.216.34", 443), entry(11, "ssh", "10.0.0.5", 22)]);
         assert_eq!(first.len(), 2);
-        let second = tracker.update(vec![
-            entry(10, "curl", "93.184.216.34", 443),
-            entry(11, "ssh", "10.0.0.5", 22),
-        ]);
+        let second = tracker.update(vec![entry(10, "curl", "93.184.216.34", 443), entry(11, "ssh", "10.0.0.5", 22)]);
         assert!(second.is_empty());
         let gone = tracker.update(vec![entry(11, "ssh", "10.0.0.5", 22)]);
         assert!(gone.is_empty());
-        let reappeared = tracker.update(vec![
-            entry(11, "ssh", "10.0.0.5", 22),
-            entry(10, "curl", "93.184.216.34", 443),
-        ]);
+        let reappeared = tracker.update(vec![entry(11, "ssh", "10.0.0.5", 22), entry(10, "curl", "93.184.216.34", 443)]);
         assert_eq!(reappeared.len(), 1);
         assert_eq!(reappeared[0].pid, 10);
         assert_eq!(reappeared[0].remote_address, "93.184.216.34");
@@ -745,13 +656,7 @@ mod tests {
     #[test]
     fn tracker_caps_new_connections_per_poll_without_dropping_the_rest() {
         let mut tracker = ConnectionTracker::new();
-        let current = || {
-            vec![
-                entry(1, "a", "10.0.0.1", 443),
-                entry(2, "b", "10.0.0.2", 443),
-                entry(3, "c", "10.0.0.3", 443),
-            ]
-        };
+        let current = || vec![entry(1, "a", "10.0.0.1", 443), entry(2, "b", "10.0.0.2", 443), entry(3, "c", "10.0.0.3", 443)];
         let first = tracker.update_limited(current(), 2);
         assert_eq!(first.len(), 2);
         assert_eq!(first[0].pid, 1);

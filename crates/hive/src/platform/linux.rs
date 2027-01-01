@@ -15,79 +15,20 @@ pub(super) const THROUGHPUT: &[(&str, &str)] = &[
     ("net.ipv4.tcp_slow_start_after_idle", "0"),
 ];
 
-pub(super) const LOW_LATENCY: &[(&str, &str)] = &[
-    ("net.ipv4.tcp_fastopen", "3"),
-    ("net.ipv4.tcp_mtu_probing", "1"),
-    ("net.ipv4.tcp_slow_start_after_idle", "0"),
-];
+pub(super) const LOW_LATENCY: &[(&str, &str)] = &[("net.ipv4.tcp_fastopen", "3"), ("net.ipv4.tcp_mtu_probing", "1"), ("net.ipv4.tcp_slow_start_after_idle", "0")];
 
 pub(super) static SPECS: &[TunableSpec] = &[
-    TunableSpec {
-        key: "net.ipv4.tcp_rmem",
-        description: "TCP 接收缓冲自动调节范围（最小 默认 最大，字节）",
-        kind: ValueKind::IntegerList(3),
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_wmem",
-        description: "TCP 发送缓冲自动调节范围（最小 默认 最大，字节）",
-        kind: ValueKind::IntegerList(3),
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.core.rmem_max",
-        description: "socket 接收缓冲区上限（字节）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.core.wmem_max",
-        description: "socket 发送缓冲区上限（字节）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_congestion_control",
-        description: "TCP 拥塞控制算法（需内核支持）",
-        kind: ValueKind::Choice,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_fastopen",
-        description: "TCP Fast Open 位掩码（1 客户端 / 2 服务端 / 3 两者）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_mtu_probing",
-        description: "路径 MTU 探测（0 关闭 / 1 默认启用 / 2 始终探测）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_slow_start_after_idle",
-        description: "空闲后是否重新慢启动（0 关闭）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_keepalive_time",
-        description: "TCP keepalive 开始探测前的空闲时间（秒）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_keepalive_intvl",
-        description: "TCP keepalive 探测间隔（秒）",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
-    TunableSpec {
-        key: "net.ipv4.tcp_keepalive_probes",
-        description: "TCP keepalive 断开前最大探测次数",
-        kind: ValueKind::Integer,
-        requires_root: true,
-    },
+    TunableSpec { key: "net.ipv4.tcp_rmem", description: "TCP 接收缓冲自动调节范围（最小 默认 最大，字节）", kind: ValueKind::IntegerList(3), requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_wmem", description: "TCP 发送缓冲自动调节范围（最小 默认 最大，字节）", kind: ValueKind::IntegerList(3), requires_root: true },
+    TunableSpec { key: "net.core.rmem_max", description: "socket 接收缓冲区上限（字节）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.core.wmem_max", description: "socket 发送缓冲区上限（字节）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_congestion_control", description: "TCP 拥塞控制算法（需内核支持）", kind: ValueKind::Choice, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_fastopen", description: "TCP Fast Open 位掩码（1 客户端 / 2 服务端 / 3 两者）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_mtu_probing", description: "路径 MTU 探测（0 关闭 / 1 默认启用 / 2 始终探测）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_slow_start_after_idle", description: "空闲后是否重新慢启动（0 关闭）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_keepalive_time", description: "TCP keepalive 开始探测前的空闲时间（秒）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_keepalive_intvl", description: "TCP keepalive 探测间隔（秒）", kind: ValueKind::Integer, requires_root: true },
+    TunableSpec { key: "net.ipv4.tcp_keepalive_probes", description: "TCP keepalive 断开前最大探测次数", kind: ValueKind::Integer, requires_root: true },
 ];
 
 const AVAILABLE_CC_PATH: &str = "/proc/sys/net/ipv4/tcp_available_congestion_control";
@@ -132,17 +73,12 @@ impl TunableBackend for LinuxBackend {
         if key == "net.ipv4.tcp_congestion_control" {
             let available = fs::read_to_string(AVAILABLE_CC_PATH).unwrap_or_default();
             if !available.split_whitespace().any(|cc| cc == value) {
-                return Err(Error::Unsupported(format!(
-                    "内核不支持拥塞控制算法 `{value}`（可用: {}）",
-                    available.trim()
-                )));
+                return Err(Error::Unsupported(format!("内核不支持拥塞控制算法 `{value}`（可用: {}）", available.trim())));
             }
         }
         match fs::write(proc_path(key), format!("{value}\n")) {
             Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Err(Error::Permission(
-                format!("写入 {key} 需要管理员权限（例如使用 sudo 或提权助手）: {e}"),
-            )),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Err(Error::Permission(format!("写入 {key} 需要管理员权限（例如使用 sudo 或提权助手）: {e}"))),
             Err(e) => Err(Error::Platform(format!("写入 {key} 失败: {e}"))),
         }
     }
@@ -154,10 +90,7 @@ mod tests {
 
     #[test]
     fn proc_path_maps_dots_to_directories() {
-        assert_eq!(
-            proc_path("net.ipv4.tcp_rmem"),
-            PathBuf::from("/proc/sys/net/ipv4/tcp_rmem")
-        );
+        assert_eq!(proc_path("net.ipv4.tcp_rmem"), PathBuf::from("/proc/sys/net/ipv4/tcp_rmem"));
     }
 
     #[test]

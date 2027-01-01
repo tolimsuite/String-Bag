@@ -19,10 +19,7 @@ fn read_line_limited(conn: &mut PooledConnection, max: usize) -> Result<Vec<u8>>
         let (found, used) = {
             let buf = conn.fill_buf()?;
             if buf.is_empty() {
-                return Err(Error::Io {
-                    kind: std::io::ErrorKind::UnexpectedEof,
-                    message: "连接在读取响应行时被关闭".into(),
-                });
+                return Err(Error::Io { kind: std::io::ErrorKind::UnexpectedEof, message: "连接在读取响应行时被关闭".into() });
             }
             match buf.iter().position(|&b| b == b'\n') {
                 Some(pos) => {
@@ -59,12 +56,8 @@ pub(crate) fn read_head(conn: &mut PooledConnection) -> Result<ResponseHead> {
         if !version.starts_with("HTTP/") {
             return Err(Error::Protocol(format!("非法状态行: `{status_line}`")));
         }
-        let status_str = parts
-            .next()
-            .ok_or_else(|| Error::Protocol(format!("状态行缺少状态码: `{status_line}`")))?;
-        let status: u16 = status_str
-            .parse()
-            .map_err(|_| Error::Protocol(format!("非法状态码: `{status_str}`")))?;
+        let status_str = parts.next().ok_or_else(|| Error::Protocol(format!("状态行缺少状态码: `{status_line}`")))?;
+        let status: u16 = status_str.parse().map_err(|_| Error::Protocol(format!("非法状态码: `{status_str}`")))?;
 
         let mut headers = Vec::new();
         loop {
@@ -90,26 +83,18 @@ pub(crate) fn read_head(conn: &mut PooledConnection) -> Result<ResponseHead> {
         if (100..200).contains(&status) && status != 101 {
             continue;
         }
-        return Ok(ResponseHead {
-            version: version.to_ascii_uppercase(),
-            status,
-            headers,
-        });
+        return Ok(ResponseHead { version: version.to_ascii_uppercase(), status, headers });
     }
     Err(Error::Protocol("1xx 临时响应次数过多".into()))
 }
 
-pub(crate) fn read_chunked_body(
-    conn: &mut PooledConnection,
-    max: Option<usize>,
-) -> Result<Vec<u8>> {
+pub(crate) fn read_chunked_body(conn: &mut PooledConnection, max: Option<usize>) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     loop {
         let line = read_line_limited(conn, MAX_LINE_BYTES)?;
         let text = String::from_utf8_lossy(&line);
         let size_part = text.trim().split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_part, 16)
-            .map_err(|_| Error::Protocol(format!("非法 chunk 大小: `{size_part}`")))?;
+        let size = usize::from_str_radix(size_part, 16).map_err(|_| Error::Protocol(format!("非法 chunk 大小: `{size_part}`")))?;
         if size == 0 {
             let mut trailers = 0usize;
             loop {
@@ -141,11 +126,7 @@ pub(crate) fn read_chunked_body(
     Ok(body)
 }
 
-pub(crate) fn read_to_end_limited(
-    conn: &mut PooledConnection,
-    max: Option<usize>,
-    out: &mut Vec<u8>,
-) -> Result<usize> {
+pub(crate) fn read_to_end_limited(conn: &mut PooledConnection, max: Option<usize>, out: &mut Vec<u8>) -> Result<usize> {
     let mut buf = [0u8; 8192];
     let mut total = 0usize;
     loop {

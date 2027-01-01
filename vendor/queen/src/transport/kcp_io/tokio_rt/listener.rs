@@ -20,10 +20,7 @@ pub struct KcpListener {
 }
 
 impl KcpListener {
-    pub async fn bind<A: tokio::net::ToSocketAddrs>(
-        addr: A,
-        config: KcpSessionConfig,
-    ) -> KcpTokioResult<Self> {
+    pub async fn bind<A: tokio::net::ToSocketAddrs>(addr: A, config: KcpSessionConfig) -> KcpTokioResult<Self> {
         let (socket, send_socket) = bind_udp_socket_pair(addr).await?;
         let local_addr = socket.local_addr()?;
         let (incoming_tx, incoming_rx) = mpsc::channel(64);
@@ -31,10 +28,7 @@ impl KcpListener {
         tokio::spawn(async move {
             Self::accept_loop(accept_socket, send_socket, config, incoming_tx).await;
         });
-        Ok(Self {
-            incoming_rx,
-            local_addr,
-        })
+        Ok(Self { incoming_rx, local_addr })
     }
 
     pub async fn accept(&mut self) -> KcpTokioResult<(KcpStream, SocketAddr)> {
@@ -45,12 +39,7 @@ impl KcpListener {
         self.local_addr
     }
 
-    async fn accept_loop(
-        socket: Arc<UdpSocket>,
-        send_socket: Arc<std::net::UdpSocket>,
-        config: KcpSessionConfig,
-        incoming_tx: mpsc::Sender<(KcpStream, SocketAddr)>,
-    ) {
+    async fn accept_loop(socket: Arc<UdpSocket>, send_socket: Arc<std::net::UdpSocket>, config: KcpSessionConfig, incoming_tx: mpsc::Sender<(KcpStream, SocketAddr)>) {
         let mut recv_buf = vec![0u8; config.recv_buf_size];
         let mut sessions: HashMap<SessionKey, mpsc::Sender<Vec<u8>>> = HashMap::new();
 
@@ -100,14 +89,7 @@ impl KcpListener {
 
             let (pkt_tx, pkt_rx) = mpsc::channel::<Vec<u8>>(256);
             let transport = Arc::new(KcpUdpTransport::new(send_socket.clone()));
-            let session = match KcpSession::new_with_channel(
-                conv,
-                socket.clone(),
-                transport,
-                addr,
-                config.clone(),
-                pkt_rx,
-            ) {
+            let session = match KcpSession::new_with_channel(conv, socket.clone(), transport, addr, config.clone(), pkt_rx) {
                 Ok(s) => s,
                 Err(e) => {
                     log::error!("KcpListener: failed to create session: {}", e);

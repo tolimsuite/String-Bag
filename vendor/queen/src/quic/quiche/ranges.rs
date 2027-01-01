@@ -31,10 +31,7 @@ pub struct BTreeRangeSet {
 
 impl RangeSet {
     pub fn new(capacity: usize) -> Self {
-        RangeSet::Inline(InlineRangeSet {
-            inner: Default::default(),
-            capacity,
-        })
+        RangeSet::Inline(InlineRangeSet { inner: Default::default(), capacity })
     }
 
     pub fn len(&self) -> usize {
@@ -50,10 +47,7 @@ impl RangeSet {
 
     pub fn contains(&self, item: u64) -> bool {
         match self {
-            RangeSet::Inline(set) => set
-                .inner
-                .iter()
-                .any(|&(start, end)| start <= item && item < end),
+            RangeSet::Inline(set) => set.inner.iter().any(|&(start, end)| start <= item && item < end),
 
             RangeSet::BTree(set) => set.prev_to(item).is_some_and(|range| item < range.end),
         }
@@ -64,18 +58,12 @@ impl RangeSet {
         match self {
             RangeSet::Inline(set) if set.inner.len() == MAX_INLINE_CAPACITY => {
                 let old_inner = std::mem::take(&mut set.inner);
-                *self = RangeSet::BTree(BTreeRangeSet {
-                    inner: old_inner.into_inner().expect("At capacity").into(),
-                    capacity: set.capacity,
-                });
+                *self = RangeSet::BTree(BTreeRangeSet { inner: old_inner.into_inner().expect("At capacity").into(), capacity: set.capacity });
             }
 
             RangeSet::BTree(set) if set.inner.len() <= MIN_TO_INLINE => {
                 let old_inner = std::mem::take(&mut set.inner);
-                *self = RangeSet::Inline(InlineRangeSet {
-                    inner: SmallVec::from_iter(old_inner),
-                    capacity: set.capacity,
-                })
+                *self = RangeSet::Inline(InlineRangeSet { inner: SmallVec::from_iter(old_inner), capacity: set.capacity })
             }
 
             _ => {}
@@ -255,11 +243,7 @@ impl BTreeRangeSet {
     }
 
     fn remove_until(&mut self, largest: u64) {
-        let ranges: Vec<Range<u64>> = self
-            .inner
-            .range((Bound::Unbounded, Bound::Included(&largest)))
-            .map(|(&s, &e)| s..e)
-            .collect();
+        let ranges: Vec<Range<u64>> = self.inner.range((Bound::Unbounded, Bound::Included(&largest))).map(|(&s, &e)| s..e).collect();
 
         for r in ranges {
             self.inner.remove(&r.start);
@@ -272,26 +256,17 @@ impl BTreeRangeSet {
     }
 
     fn prev_to(&self, item: u64) -> Option<Range<u64>> {
-        self.inner
-            .range((Bound::Unbounded, Bound::Included(item)))
-            .map(|(&s, &e)| s..e)
-            .next_back()
+        self.inner.range((Bound::Unbounded, Bound::Included(item))).map(|(&s, &e)| s..e).next_back()
     }
 
     fn next_to(&self, item: u64) -> Option<Range<u64>> {
-        self.inner
-            .range((Bound::Included(item), Bound::Unbounded))
-            .map(|(&s, &e)| s..e)
-            .next()
+        self.inner.range((Bound::Included(item), Bound::Unbounded)).map(|(&s, &e)| s..e).next()
     }
 }
 
 impl Default for RangeSet {
     fn default() -> Self {
-        RangeSet::Inline(InlineRangeSet {
-            inner: Default::default(),
-            capacity: usize::MAX,
-        })
+        RangeSet::Inline(InlineRangeSet { inner: Default::default(), capacity: usize::MAX })
     }
 }
 
@@ -340,10 +315,7 @@ mod tests {
         assert!(matches!(r, RangeSet::Inline(_)));
 
         for item in 0..15 {
-            assert_eq!(
-                r.contains(item),
-                (4..7).contains(&item) || (9..12).contains(&item)
-            );
+            assert_eq!(r.contains(item), (4..7).contains(&item) || (9..12).contains(&item));
         }
 
         assert!(!r.contains(u64::MAX - 3));
@@ -363,10 +335,7 @@ mod tests {
         assert!(matches!(r, RangeSet::BTree(_)));
 
         for item in 0..20 {
-            assert_eq!(
-                r.contains(item),
-                (4..7).contains(&item) || (9..12).contains(&item) || (14..17).contains(&item)
-            );
+            assert_eq!(r.contains(item), (4..7).contains(&item) || (9..12).contains(&item) || (14..17).contains(&item));
         }
 
         assert!(!r.contains(u64::MAX - 4));
@@ -467,31 +436,19 @@ mod tests {
 
         r.insert(10..15);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 6, 9, 10, 11, 12, 13, 14]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 6, 9, 10, 11, 12, 13, 14]);
 
         r.insert(2..5);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14]);
 
         r.insert(8..10);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14]);
 
         r.insert(6..10);
         assert_eq!(r.len(), 1);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     }
 
     #[test]
@@ -500,45 +457,30 @@ mod tests {
 
         r.insert(3..6);
         r.insert(16..20);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 16, 17, 18, 19]);
 
         r.insert(10..11);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 10, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 10, 16, 17, 18, 19]);
 
         assert!(matches!(r, RangeSet::Inline(_)));
 
         r.insert(13..14);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 10, 13, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 10, 13, 16, 17, 18, 19]);
 
         assert!(matches!(r, RangeSet::BTree(_)));
 
         r.insert(4..17);
         assert_eq!(r.len(), 1);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
 
         assert!(matches!(r, RangeSet::Inline(_)));
     }
 
     #[test]
     fn prev_to() {
-        let mut r = BTreeRangeSet {
-            inner: Default::default(),
-            capacity: usize::MAX,
-        };
+        let mut r = BTreeRangeSet { inner: Default::default(), capacity: usize::MAX };
 
         r.insert(4..7);
         r.insert(9..12);
@@ -552,10 +494,7 @@ mod tests {
 
     #[test]
     fn next_to() {
-        let mut r = BTreeRangeSet {
-            inner: Default::default(),
-            capacity: usize::MAX,
-        };
+        let mut r = BTreeRangeSet { inner: Default::default(), capacity: usize::MAX };
 
         r.insert(4..7);
         r.insert(9..12);
@@ -578,50 +517,32 @@ mod tests {
 
         r.push_item(15);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[4, 5, 6, 9, 10, 11, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[4, 5, 6, 9, 10, 11, 15]);
 
         r.push_item(15);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[4, 5, 6, 9, 10, 11, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[4, 5, 6, 9, 10, 11, 15]);
 
         r.push_item(1);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 4, 5, 6, 9, 10, 11, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 4, 5, 6, 9, 10, 11, 15]);
 
         r.push_item(12);
         r.push_item(13);
         r.push_item(14);
 
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15]);
 
         r.push_item(2);
         r.push_item(3);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15]);
 
         r.push_item(8);
         r.push_item(7);
         assert_eq!(r.len(), 1);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     }
 
     #[test]
@@ -640,10 +561,7 @@ mod tests {
         r.insert(9..12);
         assert_eq!(r.len(), 2);
         assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[4, 5, 6, 9, 10, 11]);
-        assert_eq!(
-            &r.flatten().rev().collect::<Vec<u64>>(),
-            &[11, 10, 9, 6, 5, 4]
-        );
+        assert_eq!(&r.flatten().rev().collect::<Vec<u64>>(), &[11, 10, 9, 6, 5, 4]);
     }
 
     #[test]
@@ -668,28 +586,16 @@ mod tests {
         r.insert(9..11);
         r.insert(13..14);
         r.insert(16..20);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 9, 10, 13, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 9, 10, 13, 16, 17, 18, 19]);
 
         r.remove_until(2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 5, 9, 10, 13, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 5, 9, 10, 13, 16, 17, 18, 19]);
 
         r.remove_until(4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[5, 9, 10, 13, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[5, 9, 10, 13, 16, 17, 18, 19]);
 
         r.remove_until(6);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[9, 10, 13, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[9, 10, 13, 16, 17, 18, 19]);
 
         r.remove_until(10);
         assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[13, 16, 17, 18, 19]);

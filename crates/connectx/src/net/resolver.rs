@@ -14,13 +14,7 @@ pub struct SystemResolver;
 
 impl Resolver for SystemResolver {
     fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>> {
-        let addrs = (host, port)
-            .to_socket_addrs()
-            .map_err(|e| Error::Io {
-                kind: e.kind(),
-                message: format!("系统解析器无法解析 `{host}:{port}`: {e}"),
-            })?
-            .collect::<Vec<_>>();
+        let addrs = (host, port).to_socket_addrs().map_err(|e| Error::Io { kind: e.kind(), message: format!("系统解析器无法解析 `{host}:{port}`: {e}") })?.collect::<Vec<_>>();
         let mut unique = Vec::with_capacity(addrs.len());
         for addr in addrs {
             if !unique.contains(&addr) {
@@ -28,10 +22,7 @@ impl Resolver for SystemResolver {
             }
         }
         if unique.is_empty() {
-            return Err(Error::Io {
-                kind: std::io::ErrorKind::NotFound,
-                message: format!("`{host}:{port}` 没有解析到任何地址"),
-            });
+            return Err(Error::Io { kind: std::io::ErrorKind::NotFound, message: format!("`{host}:{port}` 没有解析到任何地址") });
         }
         Ok(unique)
     }
@@ -53,12 +44,7 @@ pub struct CachedResolver<R> {
 
 impl<R: Resolver> CachedResolver<R> {
     pub fn new(inner: R, ttl: Duration, max_entries: usize) -> Self {
-        Self {
-            inner,
-            ttl,
-            max_entries: max_entries.max(1),
-            cache: Mutex::new(HashMap::new()),
-        }
+        Self { inner, ttl, max_entries: max_entries.max(1), cache: Mutex::new(HashMap::new()) }
     }
 
     pub fn invalidate(&self, host: &str, port: u16) {
@@ -102,21 +88,12 @@ impl<R: Resolver> Resolver for CachedResolver<R> {
             if cache.len() >= self.max_entries {
                 cache.retain(|_, e| e.expires_at > now);
                 if cache.len() >= self.max_entries
-                    && let Some(oldest) = cache
-                        .iter()
-                        .min_by_key(|(_, e)| e.expires_at)
-                        .map(|(k, _)| k.clone())
+                    && let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.expires_at).map(|(k, _)| k.clone())
                 {
                     cache.remove(&oldest);
                 }
             }
-            cache.insert(
-                key,
-                CacheEntry {
-                    addrs: addrs.clone(),
-                    expires_at: now + self.ttl,
-                },
-            );
+            cache.insert(key, CacheEntry { addrs: addrs.clone(), expires_at: now + self.ttl });
         }
         Ok(addrs)
     }
@@ -148,10 +125,7 @@ mod tests {
 
     #[test]
     fn cached_resolver_caches_until_ttl_expires() {
-        let inner = CountingResolver {
-            calls: AtomicUsize::new(0),
-            result: Ok(vec!["127.0.0.1:80".parse().unwrap()]),
-        };
+        let inner = CountingResolver { calls: AtomicUsize::new(0), result: Ok(vec!["127.0.0.1:80".parse().unwrap()]) };
         let cached = CachedResolver::new(inner, Duration::from_millis(40), 8);
         let a = cached.resolve("example.test", 80).unwrap();
         let b = cached.resolve("example.test", 80).unwrap();
@@ -165,10 +139,7 @@ mod tests {
 
     #[test]
     fn cached_resolver_respects_capacity_and_invalidate() {
-        let inner = CountingResolver {
-            calls: AtomicUsize::new(0),
-            result: Ok(vec!["127.0.0.1:80".parse().unwrap()]),
-        };
+        let inner = CountingResolver { calls: AtomicUsize::new(0), result: Ok(vec!["127.0.0.1:80".parse().unwrap()]) };
         let cached = CachedResolver::new(inner, Duration::from_secs(60), 2);
         cached.resolve("a.test", 80).unwrap();
         cached.resolve("b.test", 80).unwrap();
@@ -183,13 +154,7 @@ mod tests {
 
     #[test]
     fn cached_resolver_does_not_cache_errors() {
-        let inner = CountingResolver {
-            calls: AtomicUsize::new(0),
-            result: Err(Error::Io {
-                kind: std::io::ErrorKind::NotFound,
-                message: "boom".into(),
-            }),
-        };
+        let inner = CountingResolver { calls: AtomicUsize::new(0), result: Err(Error::Io { kind: std::io::ErrorKind::NotFound, message: "boom".into() }) };
         let cached = CachedResolver::new(inner, Duration::from_secs(60), 8);
         assert!(cached.resolve("x.test", 80).is_err());
         assert!(cached.resolve("x.test", 80).is_err());

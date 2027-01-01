@@ -58,8 +58,7 @@ impl KcpListener {
     }
 
     fn new(transport: Arc<dyn KcpTransport>, config: KcpConfig) -> Self {
-        let connections: Arc<DashMap<u32, Arc<KcpConnection>>> =
-            Arc::new(DashMap::with_shard_amount(16));
+        let connections: Arc<DashMap<u32, Arc<KcpConnection>>> = Arc::new(DashMap::with_shard_amount(16));
         let next_conv = Arc::new(parking_lot::Mutex::new(1));
         let closed = Arc::new(Notify::new());
         let reaper = Arc::new(ConnectionReaper::new(config.timeout));
@@ -127,28 +126,19 @@ impl KcpListener {
 
                     if let Some(conn) = existing_conn {
                         if conn.addr() == addr {
-                            conn.input_bytes(data)
-                                .await
-                                .map_err(|e| io::Error::other(e.to_string()))?;
+                            conn.input_bytes(data).await.map_err(|e| io::Error::other(e.to_string()))?;
                             continue;
                         }
                         conn.close();
                     }
 
                     if self.max_connections > 0 && self.connections.len() >= self.max_connections {
-                        log::warn!(
-                            "KCP connection limit reached ({}), dropping conv={} from {}",
-                            self.max_connections,
-                            conv,
-                            addr,
-                        );
+                        log::warn!("KCP connection limit reached ({}), dropping conv={} from {}", self.max_connections, conv, addr,);
                         continue;
                     }
 
                     let conn = self.create_connection(conv, addr);
-                    conn.input_bytes(data)
-                        .await
-                        .map_err(|e| io::Error::other(e.to_string()))?;
+                    conn.input_bytes(data).await.map_err(|e| io::Error::other(e.to_string()))?;
                     return Ok((conn, addr));
                 }
             }
@@ -156,17 +146,10 @@ impl KcpListener {
             if self.batch_recv_supported.load(Ordering::Relaxed) {
                 let packets: Vec<(Bytes, SocketAddr)> = {
                     let mut buf_guard = self.batch_recv_bufs.lock();
-                    let bufs = buf_guard
-                        .get_or_insert_with(|| (0..32).map(|_| vec![0u8; RECV_BUF_SIZE]).collect());
+                    let bufs = buf_guard.get_or_insert_with(|| (0..32).map(|_| vec![0u8; RECV_BUF_SIZE]).collect());
 
                     let mut slots: Vec<crate::transport::kcp2_std::transport::BatchRecvSlot<'_>> =
-                        bufs.iter_mut()
-                            .map(|b| {
-                                crate::transport::kcp2_std::transport::BatchRecvSlot::new(
-                                    b.as_mut_slice(),
-                                )
-                            })
-                            .collect();
+                        bufs.iter_mut().map(|b| crate::transport::kcp2_std::transport::BatchRecvSlot::new(b.as_mut_slice())).collect();
 
                     match self.transport.try_recv_from_multi(&mut slots) {
                         Ok(n) if n > 0 => slots
@@ -218,21 +201,14 @@ impl KcpListener {
                 if conn.addr() == addr {
                     let data = Bytes::copy_from_slice(&buf[..n]);
                     self.buf_pool.put(buf);
-                    conn.input_bytes(data)
-                        .await
-                        .map_err(|e| io::Error::other(e.to_string()))?;
+                    conn.input_bytes(data).await.map_err(|e| io::Error::other(e.to_string()))?;
                     continue;
                 }
                 conn.close();
             }
 
             if self.max_connections > 0 && self.connections.len() >= self.max_connections {
-                log::warn!(
-                    "KCP connection limit reached ({}), dropping conv={} from {}",
-                    self.max_connections,
-                    conv,
-                    addr,
-                );
+                log::warn!("KCP connection limit reached ({}), dropping conv={} from {}", self.max_connections, conv, addr,);
                 self.buf_pool.put(buf);
                 continue;
             }
@@ -240,18 +216,13 @@ impl KcpListener {
             let conn = self.create_connection(conv, addr);
             let data = Bytes::copy_from_slice(&buf[..n]);
             self.buf_pool.put(buf);
-            conn.input_bytes(data)
-                .await
-                .map_err(|e| io::Error::other(e.to_string()))?;
+            conn.input_bytes(data).await.map_err(|e| io::Error::other(e.to_string()))?;
 
             return Ok((conn, addr));
         }
     }
 
-    pub async fn recv_from(
-        &self,
-        buf: &mut [u8],
-    ) -> io::Result<(usize, Arc<KcpConnection>, SocketAddr)> {
+    pub async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, Arc<KcpConnection>, SocketAddr)> {
         let mut udp_buf = self.buf_pool.get();
 
         loop {
@@ -315,8 +286,7 @@ impl KcpListener {
                     self.buf_pool.put(udp_buf);
                     return Ok((size, conn, addr));
                 }
-                Err(crate::kcp::KcpError::RecvQueueEmpty)
-                | Err(crate::kcp::KcpError::IncompletePacket) => {
+                Err(crate::kcp::KcpError::RecvQueueEmpty) | Err(crate::kcp::KcpError::IncompletePacket) => {
                     continue;
                 }
                 Err(e) => {
@@ -328,13 +298,7 @@ impl KcpListener {
     }
 
     pub fn create_connection(&self, conv: u32, addr: SocketAddr) -> Arc<KcpConnection> {
-        let conn = Arc::new(KcpConnection::new(
-            conv,
-            addr,
-            &self.config,
-            self.transport.clone(),
-            false,
-        ));
+        let conn = Arc::new(KcpConnection::new(conv, addr, &self.config, self.transport.clone(), false));
 
         self.connections.insert(conv, conn.clone());
         self.reaper.touch(conv);
@@ -420,8 +384,7 @@ mod tests {
         conn.send(test_data).await.unwrap();
 
         let mut buf = vec![0u8; 2048];
-        let result =
-            tokio::time::timeout(Duration::from_secs(2), recv_sock.recv_from(&mut buf)).await;
+        let result = tokio::time::timeout(Duration::from_secs(2), recv_sock.recv_from(&mut buf)).await;
 
         match result {
             Ok(Ok((n, _))) => {
@@ -467,13 +430,8 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(150)).await;
 
-        let removed = listener
-            .reaper
-            .run_with_cleanup(&listener.connections, |_| {});
-        assert!(
-            removed > 0,
-            "reaper should have removed expired connections"
-        );
+        let removed = listener.reaper.run_with_cleanup(&listener.connections, |_| {});
+        assert!(removed > 0, "reaper should have removed expired connections");
         assert_eq!(listener.connection_count(), 0);
     }
 }

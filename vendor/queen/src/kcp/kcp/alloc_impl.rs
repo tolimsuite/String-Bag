@@ -136,10 +136,7 @@ impl<Output: KcpOutput> Kcp<Output> {
 
     pub fn set_mtu(&mut self, mtu: usize) -> Result<()> {
         if mtu < 50 || mtu < OVERHEAD {
-            return Err(KcpError::MtuTooSmall {
-                mtu,
-                min: core::cmp::max(50, OVERHEAD),
-            });
+            return Err(KcpError::MtuTooSmall { mtu, min: core::cmp::max(50, OVERHEAD) });
         }
         self.mtu = mtu;
         self.mss = mtu - OVERHEAD;
@@ -218,12 +215,7 @@ impl<Output: KcpOutput> Kcp<Output> {
         if is_fresh {
             log::info!("CMD_RECONNECT from fresh connection, conv={}", self.conv);
         } else {
-            log::warn!(
-                "reconnect via CMD_RECONNECT, conv={}, old snd_nxt={}, old rcv_nxt={}",
-                self.conv,
-                self.snd_nxt,
-                self.rcv_nxt
-            );
+            log::warn!("reconnect via CMD_RECONNECT, conv={}, old snd_nxt={}, old rcv_nxt={}", self.conv, self.snd_nxt, self.rcv_nxt);
 
             let snd_queue_segs: Vec<Segment> = self.snd_queue.drain(..).collect();
             for seg in snd_queue_segs {
@@ -288,11 +280,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             return Ok(seg.data.len());
         }
         if self.rcv_queue.len() < seg.frg as usize + 1 {
-            log::trace!(
-                "peek_size_internal: incomplete packet, have {} fragments, need {}",
-                self.rcv_queue.len(),
-                seg.frg + 1
-            );
+            log::trace!("peek_size_internal: incomplete packet, have {} fragments, need {}", self.rcv_queue.len(), seg.frg + 1);
             return Err(KcpError::IncompletePacket);
         }
         let mut len = 0;
@@ -319,11 +307,7 @@ impl<Output: KcpOutput> Kcp<Output> {
     }
 
     fn wnd_unused(&self) -> u16 {
-        if self.rcv_queue.len() < self.rcv_wnd as usize {
-            self.rcv_wnd - self.rcv_queue.len() as u16
-        } else {
-            0
-        }
+        if self.rcv_queue.len() < self.rcv_wnd as usize { self.rcv_wnd - self.rcv_queue.len() as u16 } else { 0 }
     }
 
     pub fn recv(&mut self, buf: &mut [u8]) -> Result<usize> {
@@ -341,10 +325,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             let seg = &self.rcv_queue[0];
             let len = seg.data.len();
             if len > buf.len() {
-                return Err(KcpError::BufferTooSmall {
-                    required: len,
-                    available: buf.len(),
-                });
+                return Err(KcpError::BufferTooSmall { required: len, available: buf.len() });
             }
             buf[..len].copy_from_slice(&seg.data);
             let recover = self.rcv_queue.len() >= self.rcv_wnd as usize;
@@ -361,16 +342,8 @@ impl<Output: KcpOutput> Kcp<Output> {
         for seg in &self.rcv_queue {
             let end = offset + seg.data.len();
             if end > buf.len() {
-                let total: usize = self
-                    .rcv_queue
-                    .iter()
-                    .take(need_count)
-                    .map(|s| s.data.len())
-                    .sum();
-                return Err(KcpError::BufferTooSmall {
-                    required: total,
-                    available: buf.len(),
-                });
+                let total: usize = self.rcv_queue.iter().take(need_count).map(|s| s.data.len()).sum();
+                return Err(KcpError::BufferTooSmall { required: total, available: buf.len() });
             }
             buf[offset..end].copy_from_slice(&seg.data);
             offset = end;
@@ -415,24 +388,12 @@ impl<Output: KcpOutput> Kcp<Output> {
                 tail_extend = extend;
             }
             if buffer.is_empty() {
-                let sn = if track_handle {
-                    sn_start.saturating_sub(1)
-                } else {
-                    0
-                };
-                return Ok(SendResult {
-                    bytes_sent: sent,
-                    sn_start: sn,
-                    sn_count: 0,
-                });
+                let sn = if track_handle { sn_start.saturating_sub(1) } else { 0 };
+                return Ok(SendResult { bytes_sent: sent, sn_start: sn, sn_count: 0 });
             }
         }
 
-        let count = if buffer.len() <= self.mss {
-            1
-        } else {
-            buffer.len().div_ceil(self.mss)
-        };
+        let count = if buffer.len() <= self.mss { 1 } else { buffer.len().div_ceil(self.mss) };
 
         if count > WND_RCV as usize {
             if tail_extend > 0
@@ -440,10 +401,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             {
                 old.data.truncate(old.data.len() - tail_extend);
             }
-            return Err(KcpError::TooManyFragments {
-                count,
-                max: WND_RCV as usize,
-            });
+            return Err(KcpError::TooManyFragments { count, max: WND_RCV as usize });
         }
 
         let count = if count == 0 { 1 } else { count };
@@ -453,11 +411,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             let size = min(self.mss, buffer.len());
             let mut seg = self.acquire_segment();
             seg.data = Vec::from(&buffer[..size]);
-            seg.frg = if self.stream {
-                0
-            } else {
-                (count - i - 1) as u8
-            };
+            seg.frg = if self.stream { 0 } else { (count - i - 1) as u8 };
             self.snd_queue.push_back(seg);
             buffer = &buffer[size..];
             sent += size;
@@ -468,11 +422,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             self.next_sn_for_handle += seg_count;
         }
 
-        Ok(SendResult {
-            bytes_sent: sent,
-            sn_start,
-            sn_count: seg_count,
-        })
+        Ok(SendResult { bytes_sent: sent, sn_start, sn_count: seg_count })
     }
 
     pub fn send(&mut self, data: &[u8]) -> Result<usize> {
@@ -483,15 +433,9 @@ impl<Output: KcpOutput> Kcp<Output> {
         let r = self.send_internal(data, true)?;
         if r.sn_count == 0 && self.stream {
             let sn = r.sn_start;
-            return Ok(SendHandle {
-                sn_start: sn,
-                sn_end: sn,
-            });
+            return Ok(SendHandle { sn_start: sn, sn_end: sn });
         }
-        Ok(SendHandle {
-            sn_start: r.sn_start,
-            sn_end: r.sn_start + r.sn_count - 1,
-        })
+        Ok(SendHandle { sn_start: r.sn_start, sn_end: r.sn_start + r.sn_count - 1 })
     }
 
     pub fn is_send_acked(&self, handle: SendHandle) -> bool {
@@ -510,8 +454,7 @@ impl<Output: KcpOutput> Kcp<Output> {
                 self.rx_srtt = 1;
             }
         }
-        let rto =
-            (self.rx_srtt as u64 + max(self.interval as u64, 4 * self.rx_rttval as u64)) as u32;
+        let rto = (self.rx_srtt as u64 + max(self.interval as u64, 4 * self.rx_rttval as u64)) as u32;
         self.rx_rto = rto.clamp(self.rx_minrto, RTO_MAX);
     }
 
@@ -568,18 +511,11 @@ impl<Output: KcpOutput> Kcp<Output> {
             self.rcv_nxt = sn;
         }
 
-        if time_diff(sn, self.rcv_nxt.wrapping_add(self.rcv_wnd as u32)) >= 0
-            || time_diff(sn, self.rcv_nxt) < 0
-        {
+        if time_diff(sn, self.rcv_nxt.wrapping_add(self.rcv_wnd as u32)) >= 0 || time_diff(sn, self.rcv_nxt) < 0 {
             return;
         }
 
-        log::trace!(
-            "data sn={}, frg={}, expect={}",
-            sn,
-            new_seg.frg,
-            self.rcv_nxt
-        );
+        log::trace!("data sn={}, frg={}, expect={}", sn, new_seg.frg, self.rcv_nxt);
 
         if let alloc::collections::btree_map::Entry::Vacant(e) = self.rcv_buf.entry(sn) {
             e.insert(new_seg);
@@ -611,10 +547,7 @@ impl<Output: KcpOutput> Kcp<Output> {
         let mut latest_ts: u32 = 0;
 
         if data_len < OVERHEAD {
-            return Err(KcpError::InputTooShort {
-                len: data_len,
-                min: OVERHEAD,
-            });
+            return Err(KcpError::InputTooShort { len: data_len, min: OVERHEAD });
         }
 
         let mut offset = 0;
@@ -633,10 +566,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             offset += consumed;
 
             if seg.conv != self.conv {
-                return Err(KcpError::ConvMismatch {
-                    expected: self.conv,
-                    got: seg.conv,
-                });
+                return Err(KcpError::ConvMismatch { expected: self.conv, got: seg.conv });
             }
 
             self.rmt_wnd = seg.wnd;
@@ -682,26 +612,14 @@ impl<Output: KcpOutput> Kcp<Output> {
             }
         }
 
-        self.snd_una = self
-            .snd_buf
-            .first()
-            .map(|(sn, _)| *sn)
-            .unwrap_or(self.snd_nxt);
+        self.snd_una = self.snd_buf.first().map(|(sn, _)| *sn).unwrap_or(self.snd_nxt);
 
         if flag {
             self.parse_fastack(max_ack, latest_ts);
         }
 
         if time_diff(self.snd_una, old_una) > 0 && self.cwnd < self.rmt_wnd {
-            let (cwnd, _ssthresh, incr) = update_congestion(
-                self.snd_una,
-                old_una,
-                self.cwnd,
-                self.ssthresh,
-                self.rmt_wnd,
-                self.mss,
-                self.incr,
-            );
+            let (cwnd, _ssthresh, incr) = update_congestion(self.snd_una, old_una, self.cwnd, self.ssthresh, self.rmt_wnd, self.mss, self.incr);
             self.cwnd = cwnd;
             self.incr = incr;
         }
@@ -744,15 +662,7 @@ impl<Output: KcpOutput> Kcp<Output> {
                 emit!(ptr);
                 ptr = 0;
             }
-            encode_ack_header(
-                &mut self.buffer[ptr..],
-                self.conv,
-                CMD_ACK,
-                wnd,
-                ts,
-                sn,
-                self.rcv_nxt,
-            );
+            encode_ack_header(&mut self.buffer[ptr..], self.conv, CMD_ACK, wnd, ts, sn, self.rcv_nxt);
             ptr += OVERHEAD;
         }
         self.acklist.clear();
@@ -782,15 +692,7 @@ impl<Output: KcpOutput> Kcp<Output> {
                 emit!(ptr);
                 ptr = 0;
             }
-            encode_ack_header(
-                &mut self.buffer[ptr..],
-                self.conv,
-                CMD_WASK,
-                wnd,
-                current,
-                0,
-                self.rcv_nxt,
-            );
+            encode_ack_header(&mut self.buffer[ptr..], self.conv, CMD_WASK, wnd, current, 0, self.rcv_nxt);
             ptr += OVERHEAD;
         }
 
@@ -799,15 +701,7 @@ impl<Output: KcpOutput> Kcp<Output> {
                 emit!(ptr);
                 ptr = 0;
             }
-            encode_ack_header(
-                &mut self.buffer[ptr..],
-                self.conv,
-                CMD_WINS,
-                wnd,
-                current,
-                0,
-                self.rcv_nxt,
-            );
+            encode_ack_header(&mut self.buffer[ptr..], self.conv, CMD_WINS, wnd, current, 0, self.rcv_nxt);
             ptr += OVERHEAD;
         }
 
@@ -830,11 +724,7 @@ impl<Output: KcpOutput> Kcp<Output> {
                 newseg.rto = self.rx_rto;
                 newseg.fastack = 0;
                 newseg.xmit = 0;
-                debug_assert!(
-                    self.snd_buf
-                        .last()
-                        .is_none_or(|(last_sn, _)| *last_sn < self.snd_nxt)
-                );
+                debug_assert!(self.snd_buf.last().is_none_or(|(last_sn, _)| *last_sn < self.snd_nxt));
                 self.snd_buf.push((self.snd_nxt, newseg));
                 self.snd_nxt += 1;
                 if self.next_sn_for_handle < self.snd_nxt {
@@ -845,25 +735,14 @@ impl<Output: KcpOutput> Kcp<Output> {
             }
         }
 
-        let resent = if self.fastresend > 0 {
-            self.fastresend
-        } else {
-            u32::MAX
-        };
+        let resent = if self.fastresend > 0 { self.fastresend } else { u32::MAX };
         let rtomin = if self.nodelay { 0 } else { self.rx_rto >> 3 };
 
         let mut lost = false;
         let mut change = false;
 
         for (_, seg) in &mut self.snd_buf {
-            let decision = check_resend(
-                seg.xmit,
-                seg.resendts,
-                seg.fastack,
-                self.current,
-                resent,
-                self.fastlimit,
-            );
+            let decision = check_resend(seg.xmit, seg.resendts, seg.fastack, self.current, resent, self.fastlimit);
 
             match decision {
                 ResendDecision::FirstSend => {
@@ -905,11 +784,7 @@ impl<Output: KcpOutput> Kcp<Output> {
             }
 
             if seg.xmit >= self.dead_link && self.state != LinkState::Dead {
-                log::warn!(
-                    "dead link detected after {} retransmits on sn={}",
-                    seg.xmit,
-                    seg.sn
-                );
+                log::warn!("dead link detected after {} retransmits on sn={}", seg.xmit, seg.sn);
                 self.state = LinkState::Dead;
             }
         }
@@ -917,8 +792,7 @@ impl<Output: KcpOutput> Kcp<Output> {
         emit!(ptr);
 
         if change {
-            let (cwnd, ssthresh, incr) =
-                congestion_fast_retransmit(self.snd_nxt, self.snd_una, resent, self.mss);
+            let (cwnd, ssthresh, incr) = congestion_fast_retransmit(self.snd_nxt, self.snd_una, resent, self.mss);
             self.cwnd = cwnd;
             self.ssthresh = ssthresh;
             self.incr = incr;
@@ -1215,10 +1089,7 @@ mod tests {
         let data_size = mss * (WND_RCV as usize);
         let data = vec![0xAA; data_size];
         let result = kcp.send(&data);
-        assert!(
-            result.is_ok(),
-            "send with exactly WND_RCV fragments should succeed"
-        );
+        assert!(result.is_ok(), "send with exactly WND_RCV fragments should succeed");
 
         let oversized = vec![0xBB; mss * (WND_RCV as usize + 1)];
         let result = kcp.send(&oversized);

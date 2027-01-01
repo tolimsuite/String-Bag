@@ -18,14 +18,9 @@ mod test_server;
 mod watchers;
 mod worker;
 
-pub use config::{
-    EndpointConfig, EndpointPolicy, default_sensitive_extensions, normalize_domain_list,
-    normalize_domain_rule,
-};
+pub use config::{EndpointConfig, EndpointPolicy, default_sensitive_extensions, normalize_domain_list, normalize_domain_rule};
 pub use error::EndpointError;
 pub use model::{
-    BindingKind, DomainBlocked, EmployeeRef, EndpointBinding, EndpointEvent, EndpointStatus,
-    EventKind, NetworkActivity, NetworkActivityKind, PermissionStatus, RemoteMessage, RoomRef,
-    Severity,
+    BindingKind, DomainBlocked, EmployeeRef, EndpointBinding, EndpointEvent, EndpointStatus, EventKind, NetworkActivity, NetworkActivityKind, PermissionStatus, RemoteMessage, RoomRef, Severity,
 };
 pub use runtime::{EndpointRuntime, default_config_dir};

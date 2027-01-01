@@ -7,48 +7,24 @@ pub(crate) struct DomainBlock {
     pub reason: &'static str,
 }
 
-pub(crate) fn evaluate_domain_access(
-    policy: &EndpointPolicy,
-    host: &str,
-) -> Result<String, DomainBlock> {
+pub(crate) fn evaluate_domain_access(policy: &EndpointPolicy, host: &str) -> Result<String, DomainBlock> {
     let normalized = normalize_host(host).unwrap_or_default();
     if !policy.domain_policy_enabled {
         return Ok(normalized);
     }
-    if let Some(rule) = policy
-        .blocked_domains
-        .iter()
-        .find(|rule| domain_rule_matches(rule, &normalized))
-    {
-        return Err(DomainBlock {
-            host: normalized,
-            rule: Some(rule.clone()),
-            reason: "blocked",
-        });
+    if let Some(rule) = policy.blocked_domains.iter().find(|rule| domain_rule_matches(rule, &normalized)) {
+        return Err(DomainBlock { host: normalized, rule: Some(rule.clone()), reason: "blocked" });
     }
-    if policy.allowed_domains.is_empty()
-        || policy
-            .allowed_domains
-            .iter()
-            .any(|rule| domain_rule_matches(rule, &normalized))
-    {
+    if policy.allowed_domains.is_empty() || policy.allowed_domains.iter().any(|rule| domain_rule_matches(rule, &normalized)) {
         return Ok(normalized);
     }
-    Err(DomainBlock {
-        host: normalized,
-        rule: None,
-        reason: "not_allowed",
-    })
+    Err(DomainBlock { host: normalized, rule: None, reason: "not_allowed" })
 }
 
 pub(crate) fn normalize_host(input: &str) -> Option<String> {
     let mut value = input.trim().to_ascii_lowercase();
     if let Some((scheme, rest)) = value.split_once("://") {
-        if scheme.is_empty()
-            || !scheme
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-        {
+        if scheme.is_empty() || !scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')) {
             return None;
         }
         value = rest.to_string();
@@ -66,12 +42,7 @@ pub(crate) fn normalize_host(input: &str) -> Option<String> {
         value = host.to_string();
     }
     let normalized = value.trim().trim_matches('.').to_string();
-    if normalized.is_empty()
-        || normalized.len() > 253
-        || !normalized.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'[' | b']')
-        })
-    {
+    if normalized.is_empty() || normalized.len() > 253 || !normalized.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'[' | b']')) {
         return None;
     }
     Some(normalized)
@@ -82,14 +53,9 @@ pub(crate) fn domain_rule_matches(rule: &str, host: &str) -> bool {
         return false;
     }
     if let Some(suffix) = rule.strip_prefix("*.") {
-        host.len() > suffix.len() + 1
-            && host.ends_with(suffix)
-            && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
+        host.len() > suffix.len() + 1 && host.ends_with(suffix) && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
     } else {
-        host == rule
-            || (host.len() > rule.len() + 1
-                && host.ends_with(rule)
-                && host.as_bytes()[host.len() - rule.len() - 1] == b'.')
+        host == rule || (host.len() > rule.len() + 1 && host.ends_with(rule) && host.as_bytes()[host.len() - rule.len() - 1] == b'.')
     }
 }
 
@@ -136,13 +102,9 @@ mod tests {
 
     #[test]
     fn disabled_policy_allows_every_host() {
-        let policy = EndpointPolicy {
-            domain_policy_enabled: false,
-            blocked_domains: vec!["example.com".to_string()],
-            allowed_domains: vec!["allowed.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
+        let policy =
+            EndpointPolicy { domain_policy_enabled: false, blocked_domains: vec!["example.com".to_string()], allowed_domains: vec!["allowed.example".to_string()], ..EndpointPolicy::default() }
+                .normalize();
         assert!(evaluate_domain_access(&policy, "example.com").is_ok());
         assert!(evaluate_domain_access(&policy, "other.example").is_ok());
     }
@@ -170,31 +132,11 @@ mod tests {
     #[test]
     fn host_matching_is_case_insensitive_for_domains_localhost_and_ips() {
         let policy = policy(&["example.com", "localhost", "192.168.1.10"], &[]);
-        for host in [
-            "EXAMPLE.COM",
-            "Example.Com.",
-            "Sub.Example.COM.",
-            "Example.com:8080",
-            "LOCALHOST",
-            "localhost:3000",
-            "192.168.1.10",
-        ] {
-            assert!(
-                evaluate_domain_access(&policy, host).is_err(),
-                "{host} should be blocked"
-            );
+        for host in ["EXAMPLE.COM", "Example.Com.", "Sub.Example.COM.", "Example.com:8080", "LOCALHOST", "localhost:3000", "192.168.1.10"] {
+            assert!(evaluate_domain_access(&policy, host).is_err(), "{host} should be blocked");
         }
-        assert_eq!(
-            normalize_host("HTTPS://Example.COM.:443/path?q=1").as_deref(),
-            Some("example.com")
-        );
-        assert_eq!(
-            normalize_host("LOCALHOST:8080").as_deref(),
-            Some("localhost")
-        );
-        assert_eq!(
-            normalize_host(" 192.168.1.10 ").as_deref(),
-            Some("192.168.1.10")
-        );
+        assert_eq!(normalize_host("HTTPS://Example.COM.:443/path?q=1").as_deref(), Some("example.com"));
+        assert_eq!(normalize_host("LOCALHOST:8080").as_deref(), Some("localhost"));
+        assert_eq!(normalize_host(" 192.168.1.10 ").as_deref(), Some("192.168.1.10"));
     }
 }

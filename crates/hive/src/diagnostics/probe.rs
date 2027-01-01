@@ -19,11 +19,7 @@ pub struct ProbeConfig {
 
 impl Default for ProbeConfig {
     fn default() -> Self {
-        Self {
-            attempts: 8,
-            interval: Duration::from_millis(200),
-            timeout: Duration::from_secs(1),
-        }
+        Self { attempts: 8, interval: Duration::from_millis(200), timeout: Duration::from_secs(1) }
     }
 }
 
@@ -56,10 +52,7 @@ pub struct ThroughputReport {
 }
 
 pub fn resolve_target(target: &str) -> Result<Vec<SocketAddr>> {
-    let addrs: Vec<SocketAddr> = target
-        .to_socket_addrs()
-        .map_err(|e| Error::InvalidInput(format!("无法解析目标 `{target}`: {e}")))?
-        .collect();
+    let addrs: Vec<SocketAddr> = target.to_socket_addrs().map_err(|e| Error::InvalidInput(format!("无法解析目标 `{target}`: {e}")))?.collect();
     if addrs.is_empty() {
         return Err(Error::InvalidInput(format!("目标 `{target}` 没有可用地址")));
     }
@@ -153,28 +146,17 @@ pub fn loopback_throughput(total_bytes: usize, chunk_bytes: usize) -> Result<Thr
     }
 
     if received != total_bytes {
-        return Err(Error::Measurement(format!(
-            "回环吞吐只收到 {received}/{total_bytes} 字节"
-        )));
+        return Err(Error::Measurement(format!("回环吞吐只收到 {received}/{total_bytes} 字节")));
     }
 
     let secs = elapsed.as_secs_f64().max(1e-9);
-    Ok(ThroughputReport {
-        bytes: total_bytes as u64,
-        elapsed_ms: elapsed.as_secs_f64() * 1000.0,
-        mb_per_sec: (received as f64 / (1024.0 * 1024.0)) / secs,
-        connect_ms,
-        chunk_bytes,
-    })
+    Ok(ThroughputReport { bytes: total_bytes as u64, elapsed_ms: elapsed.as_secs_f64() * 1000.0, mb_per_sec: (received as f64 / (1024.0 * 1024.0)) / secs, connect_ms, chunk_bytes })
 }
 
 pub fn default_gateway() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("/sbin/route")
-            .args(["-n", "get", "default"])
-            .output()
-            .ok()?;
+        let output = std::process::Command::new("/sbin/route").args(["-n", "get", "default"]).output().ok()?;
         if !output.status.success() {
             return None;
         }
@@ -224,11 +206,7 @@ mod tests {
                 let _ = listener.accept();
             }
         });
-        let config = ProbeConfig {
-            attempts: 3,
-            interval: Duration::from_millis(5),
-            timeout: Duration::from_secs(1),
-        };
+        let config = ProbeConfig { attempts: 3, interval: Duration::from_millis(5), timeout: Duration::from_secs(1) };
         let report = tcp_probe(&addr.to_string(), &config).unwrap();
         acceptor.join().unwrap();
         assert_eq!(report.attempts, 3);
@@ -238,10 +216,7 @@ mod tests {
         assert_eq!(report.samples_ms.len(), 3);
         assert_eq!(report.summary.count, 3);
         assert!(report.summary.min_ms >= 0.0);
-        assert_eq!(
-            report.resolved_addr.as_deref(),
-            Some(addr.to_string().as_str())
-        );
+        assert_eq!(report.resolved_addr.as_deref(), Some(addr.to_string().as_str()));
         assert_eq!(report.jitter_ms, jitter_ms(&report.samples_ms));
     }
 
@@ -250,11 +225,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
         drop(listener);
-        let config = ProbeConfig {
-            attempts: 2,
-            interval: Duration::from_millis(1),
-            timeout: Duration::from_millis(300),
-        };
+        let config = ProbeConfig { attempts: 2, interval: Duration::from_millis(1), timeout: Duration::from_millis(300) };
         let report = tcp_probe(&addr.to_string(), &config).unwrap();
         assert_eq!(report.successes, 0);
         assert_eq!(report.failures, 2);
@@ -265,19 +236,9 @@ mod tests {
 
     #[test]
     fn probe_rejects_zero_attempts_and_bad_target() {
-        let config = ProbeConfig {
-            attempts: 0,
-            ..ProbeConfig::default()
-        };
-        assert!(matches!(
-            tcp_probe("127.0.0.1:1", &config).unwrap_err(),
-            Error::InvalidConfig(_)
-        ));
-        let config = ProbeConfig {
-            attempts: 1,
-            interval: Duration::ZERO,
-            timeout: Duration::from_millis(50),
-        };
+        let config = ProbeConfig { attempts: 0, ..ProbeConfig::default() };
+        assert!(matches!(tcp_probe("127.0.0.1:1", &config).unwrap_err(), Error::InvalidConfig(_)));
+        let config = ProbeConfig { attempts: 1, interval: Duration::ZERO, timeout: Duration::from_millis(50) };
 
         assert!(tcp_probe("127.0.0.1", &config).is_err());
     }

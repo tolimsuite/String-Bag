@@ -39,21 +39,8 @@ pub struct KcpSession {
 }
 
 impl KcpSession {
-    pub fn new(
-        conv: u32,
-        socket: Arc<UdpSocket>,
-        transport: Arc<dyn KcpTransport>,
-        remote_addr: SocketAddr,
-        config: KcpSessionConfig,
-    ) -> KcpTokioResult<Self> {
-        Self::new_inner(
-            conv,
-            socket,
-            transport,
-            remote_addr,
-            config,
-            RecvMode::Socket,
-        )
+    pub fn new(conv: u32, socket: Arc<UdpSocket>, transport: Arc<dyn KcpTransport>, remote_addr: SocketAddr, config: KcpSessionConfig) -> KcpTokioResult<Self> {
+        Self::new_inner(conv, socket, transport, remote_addr, config, RecvMode::Socket)
     }
 
     pub(crate) fn new_with_channel(
@@ -64,50 +51,21 @@ impl KcpSession {
         config: KcpSessionConfig,
         pkt_rx: mpsc::Receiver<Vec<u8>>,
     ) -> KcpTokioResult<Self> {
-        Self::new_inner(
-            conv,
-            socket,
-            transport,
-            remote_addr,
-            config,
-            RecvMode::Channel(pkt_rx),
-        )
+        Self::new_inner(conv, socket, transport, remote_addr, config, RecvMode::Channel(pkt_rx))
     }
 
-    fn new_inner(
-        conv: u32,
-        socket: Arc<UdpSocket>,
-        transport: Arc<dyn KcpTransport>,
-        remote_addr: SocketAddr,
-        config: KcpSessionConfig,
-        recv_mode: RecvMode,
-    ) -> KcpTokioResult<Self> {
+    fn new_inner(conv: u32, socket: Arc<UdpSocket>, transport: Arc<dyn KcpTransport>, remote_addr: SocketAddr, config: KcpSessionConfig, recv_mode: RecvMode) -> KcpTokioResult<Self> {
         let transport_for_kcp = transport.clone();
         let remote = remote_addr;
 
-        let mut kcp = Kcp::with_config(
-            conv,
-            &config.kcp_config,
-            move |data: &[u8]| -> io::Result<usize> {
-                let processed = transport_for_kcp.process_outgoing(data, remote);
-                transport_for_kcp.try_send(&processed, remote)
-            },
-        )?;
+        let mut kcp = Kcp::with_config(conv, &config.kcp_config, move |data: &[u8]| -> io::Result<usize> {
+            let processed = transport_for_kcp.process_outgoing(data, remote);
+            transport_for_kcp.try_send(&processed, remote)
+        })?;
 
         kcp.update(0);
         let now = Instant::now();
-        Ok(Self {
-            kcp,
-            socket,
-            transport,
-            remote_addr,
-            udp_recv_buf: vec![0u8; config.recv_buf_size],
-            config,
-            start_time: now,
-            last_recv_time: now,
-            closed: false,
-            recv_mode,
-        })
+        Ok(Self { kcp, socket, transport, remote_addr, udp_recv_buf: vec![0u8; config.recv_buf_size], config, start_time: now, last_recv_time: now, closed: false, recv_mode })
     }
 
     fn current_ms(&self) -> u32 {
@@ -155,9 +113,7 @@ impl KcpSession {
     }
 
     pub fn is_timed_out(&self) -> bool {
-        self.config
-            .timeout
-            .is_some_and(|t| self.last_recv_time.elapsed() > t)
+        self.config.timeout.is_some_and(|t| self.last_recv_time.elapsed() > t)
     }
 
     pub fn is_closed(&self) -> bool {
@@ -221,9 +177,7 @@ impl KcpSession {
         loop {
             match self.try_recv_auto() {
                 Ok(data) => return Ok(data),
-                Err(KcpTokioError::Kcp(
-                    crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                )) => {}
+                Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
                 Err(e) => return Err(e),
             }
             self.wait_for_data().await?;

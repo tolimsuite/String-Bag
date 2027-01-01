@@ -21,34 +21,17 @@ pub struct KcpConnection {
 }
 
 impl KcpConnection {
-    pub(crate) fn new(
-        conv: u32,
-        addr: SocketAddr,
-        config: &KcpConfig,
-        transport: Arc<dyn KcpTransport>,
-        connected: bool,
-    ) -> Self {
+    pub(crate) fn new(conv: u32, addr: SocketAddr, config: &KcpConfig, transport: Arc<dyn KcpTransport>, connected: bool) -> Self {
         let mut actor_config = ActorConfig::from_kcp_config(config);
         actor_config.conv = conv;
         actor_config.mtu = actor_config.mtu.saturating_sub(transport.overhead());
-        let kcp = Arc::new(AsyncKcp::new_with_transport(
-            &actor_config,
-            transport,
-            addr,
-            connected,
-        ));
+        let kcp = Arc::new(AsyncKcp::new_with_transport(&actor_config, transport, addr, connected));
 
         let last_active = AtomicU64::new(current() as u64);
 
         let max_wait_snd = config.max_wait_snd;
 
-        Self {
-            kcp,
-            conv,
-            addr,
-            last_active,
-            max_wait_snd,
-        }
+        Self { kcp, conv, addr, last_active, max_wait_snd }
     }
 
     pub fn conv(&self) -> u32 {
@@ -76,10 +59,7 @@ impl KcpConnection {
         if self.max_wait_snd > 0 {
             let pending = self.kcp.wait_snd().await;
             if pending >= self.max_wait_snd {
-                return Err(KcpError::SendBackpressure {
-                    wait_snd: pending,
-                    max: self.max_wait_snd,
-                });
+                return Err(KcpError::SendBackpressure { wait_snd: pending, max: self.max_wait_snd });
             }
         }
         self.update_last_active();
@@ -119,11 +99,7 @@ impl KcpConnection {
         self.kcp.send_and_wait_ack(data).await
     }
 
-    pub async fn send_and_wait_ack_with_timeout(
-        &self,
-        data: &[u8],
-        timeout: Duration,
-    ) -> Result<()> {
+    pub async fn send_and_wait_ack_with_timeout(&self, data: &[u8], timeout: Duration) -> Result<()> {
         self.update_last_active();
         self.kcp.send_and_wait_ack_with_timeout(data, timeout).await
     }

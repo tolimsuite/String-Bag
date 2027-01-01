@@ -14,16 +14,9 @@ pub use telemetry::metrics;
 pub use telemetry::stats;
 pub use transport::socket;
 
-pub use algorithm::{
-    AdaptiveConfig, AdaptiveController, BandwidthEstimator, ControlState, DeficitRoundRobin,
-    DeliverySample, RttEstimator,
-};
+pub use algorithm::{AdaptiveConfig, AdaptiveController, BandwidthEstimator, ControlState, DeficitRoundRobin, DeliverySample, RttEstimator};
 pub use error::{Error, Result};
 pub use memory::{BufferPool, BufferPoolStats, PooledBuffer};
 pub use qos::{AdaptivePacer, Pacer, Priority, PriorityQueue, SharedPacer};
-pub use telemetry::{
-    Counter, Histogram, HistogramSnapshot, LatencySummary, Metrics, MetricsSnapshot,
-};
-pub use transport::{
-    KcpConfig, KcpNoDelay, KcpSession, KeepAliveConfig, SocketOptions, SocketReport,
-};
+pub use telemetry::{Counter, Histogram, HistogramSnapshot, LatencySummary, Metrics, MetricsSnapshot};
+pub use transport::{KcpConfig, KcpNoDelay, KcpSession, KeepAliveConfig, SocketOptions, SocketReport};

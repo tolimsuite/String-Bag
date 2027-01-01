@@ -14,9 +14,7 @@ pub fn version() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use crate::congestion::{
-        self, BandwidthEstimator, Bbr, BbrPhase, CongestionWindow, Cubic, Reno,
-    };
+    use crate::congestion::{self, BandwidthEstimator, Bbr, BbrPhase, CongestionWindow, Cubic, Reno};
     use crate::quic;
     use crate::{VERSION, version};
 
@@ -78,10 +76,7 @@ mod tests {
         let vendors = quic::vendors();
         assert!(vendors.len() >= 3);
         for required in ["tquic", "quiche", "msquic"] {
-            let vendor = vendors
-                .iter()
-                .find(|v| v.name == required)
-                .unwrap_or_else(|| panic!("missing QUIC vendor: {required}"));
+            let vendor = vendors.iter().find(|v| v.name == required).unwrap_or_else(|| panic!("missing QUIC vendor: {required}"));
             assert!(!vendor.language.is_empty());
             assert!(!vendor.source_path.is_empty());
             assert!(!vendor.tls_backend.is_empty());

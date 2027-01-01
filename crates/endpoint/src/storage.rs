@@ -7,32 +7,17 @@ use uuid::Uuid;
 use crate::error::EndpointError;
 
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), EndpointError> {
-    let parent = path.parent().ok_or_else(|| {
-        EndpointError::Storage(format!("path has no parent directory: {}", path.display()))
-    })?;
-    fs::create_dir_all(parent).map_err(|error| {
-        EndpointError::Storage(format!("create directory {}: {error}", parent.display()))
-    })?;
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            EndpointError::Storage(format!("path has no file name: {}", path.display()))
-        })?;
+    let parent = path.parent().ok_or_else(|| EndpointError::Storage(format!("path has no parent directory: {}", path.display())))?;
+    fs::create_dir_all(parent).map_err(|error| EndpointError::Storage(format!("create directory {}: {error}", parent.display())))?;
+    let file_name = path.file_name().and_then(|name| name.to_str()).ok_or_else(|| EndpointError::Storage(format!("path has no file name: {}", path.display())))?;
     let temporary = parent.join(format!(".{file_name}.tmp-{}", Uuid::new_v4().simple()));
     if let Err(error) = write_file(&temporary, bytes) {
         let _ = fs::remove_file(&temporary);
-        return Err(EndpointError::Storage(format!(
-            "write temporary file {}: {error}",
-            temporary.display()
-        )));
+        return Err(EndpointError::Storage(format!("write temporary file {}: {error}", temporary.display())));
     }
     if let Err(error) = replace_file(&temporary, path) {
         let _ = fs::remove_file(&temporary);
-        return Err(EndpointError::Storage(format!(
-            "replace file {}: {error}",
-            path.display()
-        )));
+        return Err(EndpointError::Storage(format!("replace file {}: {error}", path.display())));
     }
     Ok(())
 }

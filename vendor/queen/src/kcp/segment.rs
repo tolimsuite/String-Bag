@@ -39,30 +39,14 @@ impl Default for Segment {
 
 impl Segment {
     pub fn new() -> Self {
-        Self {
-            conv: 0,
-            cmd: 0,
-            frg: 0,
-            wnd: 0,
-            ts: 0,
-            sn: 0,
-            una: 0,
-            resendts: 0,
-            rto: 0,
-            fastack: 0,
-            xmit: 0,
-            data: Vec::new(),
-        }
+        Self { conv: 0, cmd: 0, frg: 0, wnd: 0, ts: 0, sn: 0, una: 0, resendts: 0, rto: 0, fastack: 0, xmit: 0, data: Vec::new() }
     }
 
     pub fn encode_to_slice(&self, buf: &mut [u8]) -> Result<usize> {
         let data_len = self.data.len();
         let total = 24 + data_len;
         if buf.len() < total {
-            return Err(KcpError::BufferTooSmall {
-                required: total,
-                available: buf.len(),
-            });
+            return Err(KcpError::BufferTooSmall { required: total, available: buf.len() });
         }
 
         buf[0..4].copy_from_slice(&self.conv.to_le_bytes());
@@ -80,20 +64,14 @@ impl Segment {
 
     pub fn decode_from_slice(data: &[u8]) -> Result<(Self, usize)> {
         if data.len() < 24 {
-            return Err(KcpError::InputTooShort {
-                len: data.len(),
-                min: 24,
-            });
+            return Err(KcpError::InputTooShort { len: data.len(), min: 24 });
         }
 
         let len = u32_from_le(&data[20..24]) as usize;
         let total = 24 + len;
 
         if data.len() < total {
-            return Err(KcpError::InputTooShort {
-                len: data.len(),
-                min: total,
-            });
+            return Err(KcpError::InputTooShort { len: data.len(), min: total });
         }
 
         let seg = Self {

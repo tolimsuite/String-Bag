@@ -10,12 +10,7 @@ struct KcpContext {
     output: OutputCallback,
 }
 
-unsafe extern "C" fn kcp_output_cb(
-    buf: *const c_char,
-    len: c_int,
-    _kcp: *mut IKCPCB,
-    user: *mut c_void,
-) -> c_int {
+unsafe extern "C" fn kcp_output_cb(buf: *const c_char, len: c_int, _kcp: *mut IKCPCB, user: *mut c_void) -> c_int {
     if user.is_null() || buf.is_null() || len <= 0 {
         return -1;
     }
@@ -41,12 +36,9 @@ impl Kcp {
     where
         F: FnMut(&[u8]) -> io::Result<usize> + 'static,
     {
-        let ctx = Box::new(KcpContext {
-            output: Box::new(output),
-        });
+        let ctx = Box::new(KcpContext { output: Box::new(output) });
         let ctx_ptr = Box::into_raw(ctx);
-        let kcp =
-            unsafe { crate::transport::kcp_io::sys::ikcp_create(conv, ctx_ptr as *mut c_void) };
+        let kcp = unsafe { crate::transport::kcp_io::sys::ikcp_create(conv, ctx_ptr as *mut c_void) };
         if kcp.is_null() {
             unsafe {
                 drop(Box::from_raw(ctx_ptr));
@@ -81,62 +73,30 @@ impl Kcp {
         if !self.is_stream_mode() {
             let max = self.max_message_size();
             if buf.len() > max {
-                return Err(KcpError::MessageTooLarge {
-                    size: buf.len(),
-                    max,
-                });
+                return Err(KcpError::MessageTooLarge { size: buf.len(), max });
             }
         }
-        let ret = unsafe {
-            crate::transport::kcp_io::sys::ikcp_send(
-                self.kcp,
-                buf.as_ptr() as *const c_char,
-                buf.len() as c_int,
-            )
-        };
-        if ret < 0 {
-            Err(KcpError::SendFailed(ret))
-        } else {
-            Ok(buf.len())
-        }
+        let ret = unsafe { crate::transport::kcp_io::sys::ikcp_send(self.kcp, buf.as_ptr() as *const c_char, buf.len() as c_int) };
+        if ret < 0 { Err(KcpError::SendFailed(ret)) } else { Ok(buf.len()) }
     }
 
     pub fn recv(&mut self, buf: &mut [u8]) -> KcpResult<usize> {
-        let ret = unsafe {
-            crate::transport::kcp_io::sys::ikcp_recv(
-                self.kcp,
-                buf.as_mut_ptr() as *mut c_char,
-                buf.len() as c_int,
-            )
-        };
+        let ret = unsafe { crate::transport::kcp_io::sys::ikcp_recv(self.kcp, buf.as_mut_ptr() as *mut c_char, buf.len() as c_int) };
         if ret >= 0 {
             Ok(ret as usize)
         } else if ret == -1 {
             Err(KcpError::RecvWouldBlock)
         } else if ret == -2 || ret == -3 {
             let need = self.peeksize().unwrap_or(0);
-            Err(KcpError::RecvBufferTooSmall {
-                need,
-                got: buf.len(),
-            })
+            Err(KcpError::RecvBufferTooSmall { need, got: buf.len() })
         } else {
             Err(KcpError::RecvFailed(ret))
         }
     }
 
     pub fn input(&mut self, data: &[u8]) -> KcpResult<()> {
-        let ret = unsafe {
-            crate::transport::kcp_io::sys::ikcp_input(
-                self.kcp,
-                data.as_ptr() as *const c_char,
-                data.len() as c_long,
-            )
-        };
-        if ret < 0 {
-            Err(KcpError::InputFailed(ret))
-        } else {
-            Ok(())
-        }
+        let ret = unsafe { crate::transport::kcp_io::sys::ikcp_input(self.kcp, data.as_ptr() as *const c_char, data.len() as c_long) };
+        if ret < 0 { Err(KcpError::InputFailed(ret)) } else { Ok(()) }
     }
 
     pub fn update(&mut self, current: u32) {
@@ -157,11 +117,7 @@ impl Kcp {
 
     pub fn peeksize(&self) -> KcpResult<usize> {
         let ret = unsafe { crate::transport::kcp_io::sys::ikcp_peeksize(self.kcp) };
-        if ret < 0 {
-            Err(KcpError::RecvWouldBlock)
-        } else {
-            Ok(ret as usize)
-        }
+        if ret < 0 { Err(KcpError::RecvWouldBlock) } else { Ok(ret as usize) }
     }
 
     pub fn waitsnd(&self) -> u32 {
@@ -174,27 +130,17 @@ impl Kcp {
 
     pub fn set_mtu(&mut self, mtu: u32) -> KcpResult<()> {
         let ret = unsafe { crate::transport::kcp_io::sys::ikcp_setmtu(self.kcp, mtu as c_int) };
-        if ret < 0 {
-            Err(KcpError::SetMtuFailed { mtu, code: ret })
-        } else {
-            Ok(())
-        }
+        if ret < 0 { Err(KcpError::SetMtuFailed { mtu, code: ret }) } else { Ok(()) }
     }
 
     pub fn set_wndsize(&mut self, snd_wnd: u32, rcv_wnd: u32) {
         unsafe {
-            crate::transport::kcp_io::sys::ikcp_wndsize(
-                self.kcp,
-                snd_wnd as c_int,
-                rcv_wnd as c_int,
-            );
+            crate::transport::kcp_io::sys::ikcp_wndsize(self.kcp, snd_wnd as c_int, rcv_wnd as c_int);
         }
     }
 
     pub fn set_max_fragments(&mut self, max_fragments: u32) -> KcpResult<()> {
-        let ret = unsafe {
-            crate::transport::kcp_io::sys::ikcp_setmaxfrag(self.kcp, max_fragments as c_int)
-        };
+        let ret = unsafe { crate::transport::kcp_io::sys::ikcp_setmaxfrag(self.kcp, max_fragments as c_int) };
         if ret < 0 {
             Err(KcpError::InvalidConfig(format!(
                 "max_fragments must be between {} and {}, got {}",
@@ -221,13 +167,7 @@ impl Kcp {
 
     pub fn set_nodelay(&mut self, nodelay: bool, interval: u32, resend: i32, nc: bool) {
         unsafe {
-            crate::transport::kcp_io::sys::ikcp_nodelay(
-                self.kcp,
-                nodelay as c_int,
-                interval as c_int,
-                resend as c_int,
-                nc as c_int,
-            );
+            crate::transport::kcp_io::sys::ikcp_nodelay(self.kcp, nodelay as c_int, interval as c_int, resend as c_int, nc as c_int);
         }
     }
 

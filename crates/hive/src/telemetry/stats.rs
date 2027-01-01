@@ -47,11 +47,7 @@ pub fn jitter_ms(samples: &[f64]) -> f64 {
     if samples.len() < 2 {
         return 0.0;
     }
-    let total: f64 = samples
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .filter(|v| v.is_finite())
-        .sum();
+    let total: f64 = samples.windows(2).map(|w| (w[1] - w[0]).abs()).filter(|v| v.is_finite()).sum();
     total / (samples.len() - 1) as f64
 }
 

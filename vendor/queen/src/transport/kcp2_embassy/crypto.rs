@@ -46,10 +46,7 @@ mod aead_impl {
     impl Aes256GcmCrypto {
         pub fn new(key: &[u8; 32]) -> Self {
             let key = aes_gcm::Key::<Aes256Gcm>::from_slice(key);
-            Self {
-                cipher: Aes256Gcm::new(key),
-                nonce_counter: Cell::new(0),
-            }
+            Self { cipher: Aes256Gcm::new(key), nonce_counter: Cell::new(0) }
         }
     }
 
@@ -76,11 +73,7 @@ mod aead_impl {
             };
 
             if ciphertext.len() != plaintext.len() + TAG_SIZE {
-                log::error!(
-                    "AES-256-GCM ciphertext size mismatch: got {}, expected {}",
-                    ciphertext.len(),
-                    plaintext.len() + TAG_SIZE
-                );
+                log::error!("AES-256-GCM ciphertext size mismatch: got {}, expected {}", ciphertext.len(), plaintext.len() + TAG_SIZE);
                 return None;
             }
 
@@ -123,10 +116,7 @@ mod aead_impl {
         pub fn new(key: &[u8; 32]) -> Self {
             use chacha20poly1305::KeyInit as _;
             let key = chacha20poly1305::Key::from_slice(key);
-            Self {
-                cipher: chacha20poly1305::ChaCha20Poly1305::new(key),
-                nonce_counter: Cell::new(0),
-            }
+            Self { cipher: chacha20poly1305::ChaCha20Poly1305::new(key), nonce_counter: Cell::new(0) }
         }
     }
 
@@ -178,8 +168,7 @@ mod aead_impl {
 
     impl core::fmt::Debug for ChaCha20Poly1305Crypto {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.debug_struct("ChaCha20Poly1305Crypto")
-                .finish_non_exhaustive()
+            f.debug_struct("ChaCha20Poly1305Crypto").finish_non_exhaustive()
         }
     }
 }

@@ -41,39 +41,20 @@ fn macos_screen_capture_allowed() -> bool {
 pub(crate) fn default_capture() -> Result<CapturedFrame, EndpointError> {
     #[cfg(target_os = "macos")]
     if !macos_screen_capture_allowed() {
-        return Err(EndpointError::Capture(
-            "screen recording permission is missing".to_string(),
-        ));
+        return Err(EndpointError::Capture("screen recording permission is missing".to_string()));
     }
-    let monitors = xcap::Monitor::all()
-        .map_err(|error| EndpointError::Capture(format!("list monitors: {error}")))?;
-    let monitor = monitors
-        .iter()
-        .find(|monitor| monitor.is_primary().unwrap_or(false))
-        .or_else(|| monitors.first())
-        .ok_or_else(|| EndpointError::Capture("no monitors available".to_string()))?;
-    let rgba = monitor
-        .capture_image()
-        .map_err(|error| EndpointError::Capture(format!("capture monitor: {error}")))?;
+    let monitors = xcap::Monitor::all().map_err(|error| EndpointError::Capture(format!("list monitors: {error}")))?;
+    let monitor = monitors.iter().find(|monitor| monitor.is_primary().unwrap_or(false)).or_else(|| monitors.first()).ok_or_else(|| EndpointError::Capture("no monitors available".to_string()))?;
+    let rgba = monitor.capture_image().map_err(|error| EndpointError::Capture(format!("capture monitor: {error}")))?;
     let image = DynamicImage::ImageRgba8(rgba);
     encode_frame(&image)
 }
 
 pub(crate) fn encode_frame(image: &DynamicImage) -> Result<CapturedFrame, EndpointError> {
-    encode_frame_with_limits(
-        image,
-        FRAME_MAX_WIDTH,
-        FRAME_JPEG_QUALITY,
-        MAX_SCREENSHOT_BYTES,
-    )
+    encode_frame_with_limits(image, FRAME_MAX_WIDTH, FRAME_JPEG_QUALITY, MAX_SCREENSHOT_BYTES)
 }
 
-pub(crate) fn encode_frame_with_limits(
-    image: &DynamicImage,
-    max_width: u32,
-    quality: u8,
-    max_bytes: usize,
-) -> Result<CapturedFrame, EndpointError> {
+pub(crate) fn encode_frame_with_limits(image: &DynamicImage, max_width: u32, quality: u8, max_bytes: usize) -> Result<CapturedFrame, EndpointError> {
     let source_width = image.width().max(1);
     let source_height = image.height().max(1);
     let hash_value = visual_hash_u64(image);
@@ -85,44 +66,21 @@ pub(crate) fn encode_frame_with_limits(
         let height = scaled_height(source_height, width, source_width);
         let bytes = encode_jpeg(image, width, height, target_quality)?;
         if bytes.len() <= max_bytes {
-            return Ok(CapturedFrame {
-                width,
-                height,
-                bytes,
-                visual_hash: format!("{hash_value:016x}"),
-                mime_type: "image/jpeg".to_string(),
-                captured_at: now_rfc3339(),
-            });
+            return Ok(CapturedFrame { width, height, bytes, visual_hash: format!("{hash_value:016x}"), mime_type: "image/jpeg".to_string(), captured_at: now_rfc3339() });
         }
         if attempt == 0 {
-            target_width = (target_width * RETRY_WIDTH_FACTOR_NUMERATOR
-                / RETRY_WIDTH_FACTOR_DENOMINATOR)
-                .max(MIN_RETRY_WIDTH.min(source_width));
-            target_quality = target_quality
-                .saturating_sub(RETRY_QUALITY_REDUCTION)
-                .max(MIN_RETRY_QUALITY);
+            target_width = (target_width * RETRY_WIDTH_FACTOR_NUMERATOR / RETRY_WIDTH_FACTOR_DENOMINATOR).max(MIN_RETRY_WIDTH.min(source_width));
+            target_quality = target_quality.saturating_sub(RETRY_QUALITY_REDUCTION).max(MIN_RETRY_QUALITY);
         }
     }
-    Err(EndpointError::Capture(format!(
-        "encoded frame exceeds {max_bytes} bytes"
-    )))
+    Err(EndpointError::Capture(format!("encoded frame exceeds {max_bytes} bytes")))
 }
 
 fn scaled_height(source_height: u32, target_width: u32, source_width: u32) -> u32 {
-    if target_width >= source_width {
-        source_height
-    } else {
-        ((u64::from(source_height) * u64::from(target_width)) / u64::from(source_width)).max(1)
-            as u32
-    }
+    if target_width >= source_width { source_height } else { ((u64::from(source_height) * u64::from(target_width)) / u64::from(source_width)).max(1) as u32 }
 }
 
-fn encode_jpeg(
-    image: &DynamicImage,
-    width: u32,
-    height: u32,
-    quality: u8,
-) -> Result<Vec<u8>, EndpointError> {
+fn encode_jpeg(image: &DynamicImage, width: u32, height: u32, quality: u8) -> Result<Vec<u8>, EndpointError> {
     let mut bytes = Vec::new();
     {
         let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
@@ -177,12 +135,7 @@ mod tests {
     fn gradient_image(width: u32, height: u32) -> DynamicImage {
         let image = RgbaImage::from_fn(width, height, |x, y| {
             let value = ((x * 255 / width.max(1)) + (y * 255 / height.max(1))) % 256;
-            Rgba([
-                value as u8,
-                (255 - value) as u8,
-                ((value / 2) + 64) as u8,
-                255,
-            ])
+            Rgba([value as u8, (255 - value) as u8, ((value / 2) + 64) as u8, 255])
         });
         DynamicImage::ImageRgba8(image)
     }

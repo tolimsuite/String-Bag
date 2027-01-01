@@ -83,9 +83,7 @@ pub fn version() -> &'static str {
 pub const UPSTREAM_VERSIONS: &str = "tquic 1.6.0; quiche 0.30.2; msquic (main, reference only)";
 
 pub fn find(name: &str) -> Option<&'static QuicVendor> {
-    VENDORS
-        .iter()
-        .find(|vendor| vendor.name.eq_ignore_ascii_case(name))
+    VENDORS.iter().find(|vendor| vendor.name.eq_ignore_ascii_case(name))
 }
 
 #[cfg(test)]
@@ -114,18 +112,7 @@ mod tests {
         }
 
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
-        for (name, lib, header) in [
-            (
-                "tquic",
-                "src/quic/tquic/lib.rs",
-                "src/quic/tquic/include/tquic.h",
-            ),
-            (
-                "quiche",
-                "src/quic/quiche/lib.rs",
-                "src/quic/quiche/include/quiche.h",
-            ),
-        ] {
+        for (name, lib, header) in [("tquic", "src/quic/tquic/lib.rs", "src/quic/tquic/include/tquic.h"), ("quiche", "src/quic/quiche/lib.rs", "src/quic/quiche/include/quiche.h")] {
             let vendor = find(name).expect("vendor registered");
             let root = std::path::Path::new(manifest_dir).join(vendor.source_path);
             assert!(root.join("lib.rs").is_file(), "missing {lib}");
@@ -150,9 +137,7 @@ mod compiled_api_tests {
         rand,
         ranges::RangeSet as QuicheRangeSet,
     };
-    use super::tquic::{
-        ranges::RangeSet as TquicRangeSet, timer_queue::TimerQueue, window::SeqNumWindow,
-    };
+    use super::tquic::{ranges::RangeSet as TquicRangeSet, timer_queue::TimerQueue, window::SeqNumWindow};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -212,10 +197,7 @@ mod compiled_api_tests {
         assert_eq!(flow.window(), 100);
 
         let mut minmax = Minmax::new(Duration::from_millis(100));
-        assert_eq!(
-            minmax.running_min(Duration::from_secs(1), now, Duration::from_millis(80)),
-            Duration::from_millis(80)
-        );
+        assert_eq!(minmax.running_min(Duration::from_secs(1), now, Duration::from_millis(80)), Duration::from_millis(80));
 
         let buf = DefaultBufFactory::buf_from_slice(b"hello");
         assert_eq!(buf.as_ref(), b"hello");

@@ -27,9 +27,7 @@ pub struct Coalescer<K, V> {
 
 impl<K, V> Default for Coalescer<K, V> {
     fn default() -> Self {
-        Self {
-            flights: Mutex::new(HashMap::new()),
-        }
+        Self { flights: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -57,10 +55,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Coalescer<K, V> {
             match flights.get(&key) {
                 Some(existing) => (Arc::clone(existing), false),
                 None => {
-                    let flight = Arc::new(Flight {
-                        state: Mutex::new(FlightState::Pending),
-                        condvar: Condvar::new(),
-                    });
+                    let flight = Arc::new(Flight { state: Mutex::new(FlightState::Pending), condvar: Condvar::new() });
                     flights.insert(key.clone(), Arc::clone(&flight));
                     (flight, true)
                 }
@@ -82,25 +77,16 @@ impl<K: Eq + Hash + Clone, V: Clone> Coalescer<K, V> {
                 let mut flights = self.flights.lock().unwrap_or_else(|e| e.into_inner());
                 flights.remove(&key);
             }
-            result.map(|value| Coalesced {
-                value,
-                shared: false,
-            })
+            result.map(|value| Coalesced { value, shared: false })
         } else {
             let mut state = flight.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 match &*state {
                     FlightState::Pending => {
-                        state = flight
-                            .condvar
-                            .wait(state)
-                            .unwrap_or_else(|e| e.into_inner());
+                        state = flight.condvar.wait(state).unwrap_or_else(|e| e.into_inner());
                     }
                     FlightState::Done(result) => {
-                        return result.clone().map(|value| Coalesced {
-                            value,
-                            shared: true,
-                        });
+                        return result.clone().map(|value| Coalesced { value, shared: true });
                     }
                 }
             }
@@ -222,22 +208,12 @@ mod tests {
     fn panic_is_converted_to_error_and_cleans_up() {
         let c: Arc<Coalescer<String, u32>> = Arc::new(Coalescer::new());
         let c2 = Arc::clone(&c);
-        let result = thread::spawn(move || {
-            c2.execute("panic-key".into(), || -> Result<u32> { panic!("boom") })
-        })
-        .join()
-        .unwrap();
+        let result = thread::spawn(move || c2.execute("panic-key".into(), || -> Result<u32> { panic!("boom") })).join().unwrap();
         assert!(matches!(result.unwrap_err(), Error::Other(_)));
         assert_eq!(c.in_flight(), 0);
 
         let out = c.execute("panic-key".into(), || Ok(5)).unwrap();
-        assert_eq!(
-            out,
-            Coalesced {
-                value: 5,
-                shared: false
-            }
-        );
+        assert_eq!(out, Coalesced { value: 5, shared: false });
     }
 
     #[test]

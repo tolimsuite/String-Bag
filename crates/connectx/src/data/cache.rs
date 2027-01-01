@@ -19,11 +19,7 @@ pub struct TtlCache<K, V> {
 
 impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
     pub fn new(capacity: usize, default_ttl: Duration) -> Self {
-        Self {
-            inner: Mutex::new(HashMap::new()),
-            capacity,
-            default_ttl,
-        }
+        Self { inner: Mutex::new(HashMap::new()), capacity, default_ttl }
     }
 
     pub fn capacity(&self) -> usize {
@@ -47,21 +43,11 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
         map.retain(|_, e| e.expires_at > now);
         if !map.contains_key(&key)
             && map.len() >= self.capacity
-            && let Some(victim) = map
-                .iter()
-                .min_by_key(|(_, e)| e.expires_at)
-                .map(|(k, _)| k.clone())
+            && let Some(victim) = map.iter().min_by_key(|(_, e)| e.expires_at).map(|(k, _)| k.clone())
         {
             map.remove(&victim);
         }
-        map.insert(
-            key,
-            CacheEntry {
-                value,
-                inserted_at: now,
-                expires_at: now + ttl,
-            },
-        );
+        map.insert(key, CacheEntry { value, inserted_at: now, expires_at: now + ttl });
     }
 
     pub fn get(&self, key: &K) -> Option<V> {
@@ -78,11 +64,7 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
     }
 
     pub fn remove(&self, key: &K) -> Option<V> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(key)
-            .map(|e| e.value)
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).remove(key).map(|e| e.value)
     }
 
     pub fn clear(&self) {
@@ -106,11 +88,7 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
     }
 
     pub fn inserted_at(&self, key: &K) -> Option<Instant> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .map(|e| e.inserted_at)
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).get(key).map(|e| e.inserted_at)
     }
 }
 

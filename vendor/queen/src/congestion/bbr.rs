@@ -20,16 +20,7 @@ pub struct Bbr {
 
 impl Bbr {
     pub fn new(mss: u32, initial_cwnd: u32) -> Self {
-        Bbr {
-            phase: BbrPhase::Startup,
-            bottleneck_bw: 0.0,
-            min_rtt: f64::MAX,
-            cwnd: initial_cwnd,
-            mss,
-            pacing_gain: 2.0 / 3.0,
-            cwnd_gain: 2.0,
-            cycle_count: 0,
-        }
+        Bbr { phase: BbrPhase::Startup, bottleneck_bw: 0.0, min_rtt: f64::MAX, cwnd: initial_cwnd, mss, pacing_gain: 2.0 / 3.0, cwnd_gain: 2.0, cycle_count: 0 }
     }
 
     pub fn update_bandwidth(&mut self, delivery_rate: f64) {

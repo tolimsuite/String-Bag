@@ -28,24 +28,14 @@ pub(crate) fn collect_process_snapshot() -> Result<(String, Value), String> {
         .map(|process| ProcessEntry {
             pid: process.pid().as_u32(),
             name: process.name().to_string_lossy().into_owned(),
-            exe_path: process
-                .exe()
-                .map(|path| path.to_string_lossy().into_owned()),
+            exe_path: process.exe().map(|path| path.to_string_lossy().into_owned()),
             memory_bytes: process.memory(),
             cpu_percent: finite_or_zero(process.cpu_usage()),
         })
         .collect();
-    entries.sort_by(|left, right| {
-        right
-            .memory_bytes
-            .cmp(&left.memory_bytes)
-            .then_with(|| left.pid.cmp(&right.pid))
-    });
+    entries.sort_by(|left, right| right.memory_bytes.cmp(&left.memory_bytes).then_with(|| left.pid.cmp(&right.pid)));
     entries.truncate(MAX_PROCESS_ENTRIES);
-    Ok((
-        format!("进程快照：{total} 个进程"),
-        build_process_details(&entries),
-    ))
+    Ok((format!("进程快照：{total} 个进程"), build_process_details(&entries)))
 }
 
 pub(crate) fn build_process_details(entries: &[ProcessEntry]) -> Value {
@@ -55,19 +45,14 @@ pub(crate) fn build_process_details(entries: &[ProcessEntry]) -> Value {
         .map(|entry| ProcessEntry {
             pid: entry.pid,
             name: truncate_text(&entry.name, MAX_NAME_CHARS),
-            exe_path: entry
-                .exe_path
-                .as_deref()
-                .map(|path| truncate_text(path, MAX_EXE_CHARS)),
+            exe_path: entry.exe_path.as_deref().map(|path| truncate_text(path, MAX_EXE_CHARS)),
             memory_bytes: entry.memory_bytes,
             cpu_percent: finite_or_zero(entry.cpu_percent),
         })
         .collect();
     loop {
         let details = json!({ "processes": kept });
-        let size = serde_json::to_vec(&details)
-            .map(|bytes| bytes.len())
-            .unwrap_or(0);
+        let size = serde_json::to_vec(&details).map(|bytes| bytes.len()).unwrap_or(0);
         if size <= MAX_DETAILS_BYTES || kept.is_empty() {
             return details;
         }
@@ -79,11 +64,7 @@ pub(crate) fn build_process_details(entries: &[ProcessEntry]) -> Value {
                 single.name = truncate_text(&single.name, 32);
             }
             let details = json!({ "processes": kept });
-            if serde_json::to_vec(&details)
-                .map(|bytes| bytes.len())
-                .unwrap_or(0)
-                <= MAX_DETAILS_BYTES
-            {
+            if serde_json::to_vec(&details).map(|bytes| bytes.len()).unwrap_or(0) <= MAX_DETAILS_BYTES {
                 return details;
             }
             return json!({ "processes": [] });
@@ -93,11 +74,7 @@ pub(crate) fn build_process_details(entries: &[ProcessEntry]) -> Value {
 }
 
 fn finite_or_zero(value: f32) -> f32 {
-    if value.is_finite() && value >= 0.0 {
-        value
-    } else {
-        0.0
-    }
+    if value.is_finite() && value >= 0.0 { value } else { 0.0 }
 }
 
 #[cfg(test)]
@@ -107,13 +84,7 @@ mod tests {
     #[test]
     fn details_stay_within_protocol_limits() {
         let entries: Vec<ProcessEntry> = (0..80)
-            .map(|index| ProcessEntry {
-                pid: index,
-                name: "x".repeat(500),
-                exe_path: Some("/very/long/path/".repeat(100)),
-                memory_bytes: u64::from(u32::MAX - index) * 1024,
-                cpu_percent: 1.5,
-            })
+            .map(|index| ProcessEntry { pid: index, name: "x".repeat(500), exe_path: Some("/very/long/path/".repeat(100)), memory_bytes: u64::from(u32::MAX - index) * 1024, cpu_percent: 1.5 })
             .collect();
         let details = build_process_details(&entries);
         let processes = details["processes"].as_array().unwrap();

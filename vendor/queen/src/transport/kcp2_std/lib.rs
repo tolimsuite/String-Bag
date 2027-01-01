@@ -55,37 +55,23 @@ mod tests {
     async fn loopback_connector_listener_send_recv() {
         let listener = KcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        let connector = KcpConnector::new(&addr)
-            .unwrap()
-            .conv(0x2468)
-            .timeout(Duration::ZERO);
+        let connector = KcpConnector::new(&addr).unwrap().conv(0x2468).timeout(Duration::ZERO);
         let session = connector.connect().await.unwrap();
         let client = session.connection().clone();
 
-        let (send_result, accept_result) = tokio::join!(
-            client.send(b"hello kcp2 std loopback"),
-            tokio::time::timeout(Duration::from_secs(3), listener.accept())
-        );
+        let (send_result, accept_result) = tokio::join!(client.send(b"hello kcp2 std loopback"), tokio::time::timeout(Duration::from_secs(3), listener.accept()));
         assert_eq!(send_result.unwrap(), 23);
-        let (server, peer) = accept_result
-            .expect("accept timed out")
-            .expect("accept failed");
+        let (server, peer) = accept_result.expect("accept timed out").expect("accept failed");
         assert_eq!(server.conv(), 0x2468);
         assert!(peer.ip().is_loopback());
         assert_ne!(peer.port(), 0);
 
         let mut buf = [0u8; 128];
-        let n = tokio::time::timeout(Duration::from_secs(3), server.recv(&mut buf))
-            .await
-            .expect("server recv timed out")
-            .unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(3), server.recv(&mut buf)).await.expect("server recv timed out").unwrap();
         assert_eq!(&buf[..n], b"hello kcp2 std loopback");
 
         server.send(b"pong").await.unwrap();
-        let n = tokio::time::timeout(Duration::from_secs(3), client.recv(&mut buf))
-            .await
-            .expect("client recv timed out")
-            .unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(3), client.recv(&mut buf)).await.expect("client recv timed out").unwrap();
         assert_eq!(&buf[..n], b"pong");
         session.close().await;
     }

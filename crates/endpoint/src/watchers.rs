@@ -93,17 +93,13 @@ pub(crate) struct Debouncer {
 
 impl Debouncer {
     pub(crate) fn new(window: Duration) -> Self {
-        Self {
-            window,
-            recent: HashMap::new(),
-        }
+        Self { window, recent: HashMap::new() }
     }
 
     pub(crate) fn should_emit(&mut self, path: &Path, now: Instant) -> bool {
         if self.recent.len() > 512 {
             let window = self.window;
-            self.recent
-                .retain(|_, timestamp| now.saturating_duration_since(*timestamp) < window);
+            self.recent.retain(|_, timestamp| now.saturating_duration_since(*timestamp) < window);
         }
         if let Some(last) = self.recent.get(path)
             && now.saturating_duration_since(*last) < self.window
@@ -127,11 +123,7 @@ pub(crate) fn classify_change(kind: &EventKind) -> Option<&'static str> {
 
 pub(crate) fn event_paths<'a>(event: &'a Event, change: &str) -> Vec<&'a Path> {
     if change == "rename" {
-        return event
-            .paths
-            .last()
-            .map(|path| vec![path.as_path()])
-            .unwrap_or_default();
+        return event.paths.last().map(|path| vec![path.as_path()]).unwrap_or_default();
     }
     event.paths.iter().map(PathBuf::as_path).collect()
 }
@@ -141,10 +133,7 @@ pub(crate) fn sensitive_extension_for_path(path: &Path, extensions: &[String]) -
         return None;
     }
     let extension = file_extension_lower(path)?;
-    extensions
-        .iter()
-        .find(|candidate| candidate.eq_ignore_ascii_case(&extension))
-        .map(|_| extension)
+    extensions.iter().find(|candidate| candidate.eq_ignore_ascii_case(&extension)).map(|_| extension)
 }
 
 pub(crate) fn file_extension_lower(path: &Path) -> Option<String> {
@@ -165,28 +154,11 @@ pub(crate) fn default_watched_directories() -> Vec<PathBuf> {
     let Some(user_dirs) = directories::UserDirs::new() else {
         return Vec::new();
     };
-    [
-        user_dirs.desktop_dir(),
-        user_dirs.document_dir(),
-        user_dirs.download_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|path| path.is_dir())
-    .map(Path::to_path_buf)
-    .collect()
+    [user_dirs.desktop_dir(), user_dirs.document_dir(), user_dirs.download_dir()].into_iter().flatten().filter(|path| path.is_dir()).map(Path::to_path_buf).collect()
 }
 
 pub(crate) fn watched_roots(configured: &[String]) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = if configured.is_empty() {
-        default_watched_directories()
-    } else {
-        configured
-            .iter()
-            .map(PathBuf::from)
-            .filter(|path| path.is_dir())
-            .collect()
-    };
+    let mut roots: Vec<PathBuf> = if configured.is_empty() { default_watched_directories() } else { configured.iter().map(PathBuf::from).filter(|path| path.is_dir()).collect() };
     roots.sort();
     roots.dedup();
     roots
@@ -213,10 +185,7 @@ fn platform_removable_roots() -> Vec<PathBuf> {
         if file_type.is_symlink() || !path.is_dir() {
             continue;
         }
-        if std::fs::canonicalize(&path)
-            .map(|real| real == Path::new("/"))
-            .unwrap_or(false)
-        {
+        if std::fs::canonicalize(&path).map(|real| real == Path::new("/")).unwrap_or(false) {
             continue;
         }
         roots.push(path);
@@ -276,35 +245,18 @@ fn platform_removable_roots() -> Vec<PathBuf> {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use notify::event::{
-        AccessKind, AccessMode, CreateKind, DataChange, ModifyKind, RemoveKind, RenameMode,
-    };
+    use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, ModifyKind, RemoveKind, RenameMode};
     use uuid::Uuid;
 
     use super::*;
 
     #[test]
     fn classifies_notify_events_into_changes() {
-        assert_eq!(
-            classify_change(&EventKind::Create(CreateKind::File)),
-            Some("create")
-        );
-        assert_eq!(
-            classify_change(&EventKind::Modify(ModifyKind::Data(DataChange::Content))),
-            Some("modify")
-        );
-        assert_eq!(
-            classify_change(&EventKind::Modify(ModifyKind::Name(RenameMode::Both))),
-            Some("rename")
-        );
-        assert_eq!(
-            classify_change(&EventKind::Remove(RemoveKind::File)),
-            Some("remove")
-        );
-        assert_eq!(
-            classify_change(&EventKind::Access(AccessKind::Open(AccessMode::Read))),
-            None
-        );
+        assert_eq!(classify_change(&EventKind::Create(CreateKind::File)), Some("create"));
+        assert_eq!(classify_change(&EventKind::Modify(ModifyKind::Data(DataChange::Content))), Some("modify"));
+        assert_eq!(classify_change(&EventKind::Modify(ModifyKind::Name(RenameMode::Both))), Some("rename"));
+        assert_eq!(classify_change(&EventKind::Remove(RemoveKind::File)), Some("remove"));
+        assert_eq!(classify_change(&EventKind::Access(AccessKind::Open(AccessMode::Read))), None);
     }
 
     #[test]
@@ -320,14 +272,8 @@ mod tests {
     #[test]
     fn matches_sensitive_extensions_case_insensitively() {
         let extensions = vec!["pdf".to_string(), "env".to_string()];
-        assert_eq!(
-            sensitive_extension_for_path(Path::new("/tmp/Report.PDF"), &extensions).as_deref(),
-            Some("pdf")
-        );
-        assert_eq!(
-            sensitive_extension_for_path(Path::new("/tmp/.env"), &extensions).as_deref(),
-            Some("env")
-        );
+        assert_eq!(sensitive_extension_for_path(Path::new("/tmp/Report.PDF"), &extensions).as_deref(), Some("pdf"));
+        assert_eq!(sensitive_extension_for_path(Path::new("/tmp/.env"), &extensions).as_deref(), Some("env"));
         assert!(sensitive_extension_for_path(Path::new("/tmp/notes.md"), &extensions).is_none());
         let directory = std::env::temp_dir().join(format!("endpoint-dir-{}.pdf", Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
@@ -340,10 +286,7 @@ mod tests {
         let existing = std::env::temp_dir().join(format!("endpoint-watch-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&existing).unwrap();
         let missing = existing.join("missing");
-        let roots = watched_roots(&[
-            existing.to_string_lossy().into_owned(),
-            missing.to_string_lossy().into_owned(),
-        ]);
+        let roots = watched_roots(&[existing.to_string_lossy().into_owned(), missing.to_string_lossy().into_owned()]);
         assert_eq!(roots, vec![existing.clone()]);
         let _ = std::fs::remove_dir_all(existing);
     }

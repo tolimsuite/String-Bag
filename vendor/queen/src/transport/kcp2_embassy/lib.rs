@@ -1,10 +1,4 @@
-#![allow(
-    clippy::doc_markdown,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::must_use_candidate,
-    clippy::let_and_return
-)]
+#![allow(clippy::doc_markdown, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::must_use_candidate, clippy::let_and_return)]
 
 use crate::kcp::Clock;
 use embassy_time::Instant;
@@ -40,11 +34,7 @@ mod tests {
         assert_eq!(default.mtu, 1400);
         assert_eq!(default.rcvwnd, 128);
 
-        let built = EmbKcpConfig::new()
-            .nodelay(true, 10, 2, true)
-            .wndsize(64, 256)
-            .mtu(1200)
-            .timeout_ms(5_000);
+        let built = EmbKcpConfig::new().nodelay(true, 10, 2, true).wndsize(64, 256).mtu(1200).timeout_ms(5_000);
         assert!(built.nodelay);
         assert_eq!(built.interval, 10);
         assert_eq!(built.sndwnd, 64);
@@ -61,9 +51,7 @@ mod tests {
     #[test]
     fn embassy_dependencies_are_linked() {
         let _ = core::any::type_name::<embassy_executor::Executor>();
-        let _ = core::any::type_name::<
-            embassy_sync::signal::Signal<embassy_sync::blocking_mutex::raw::NoopRawMutex, ()>,
-        >();
+        let _ = core::any::type_name::<embassy_sync::signal::Signal<embassy_sync::blocking_mutex::raw::NoopRawMutex, ()>>();
         let _ = core::any::type_name::<static_cell::StaticCell<u8>>();
         let _ = core::any::type_name::<heapless::Vec<u8, 4>>();
     }

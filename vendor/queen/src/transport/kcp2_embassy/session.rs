@@ -29,13 +29,7 @@ impl<'a> EmbKcpSession<'a> {
         Self::new_with_crypto(conv, socket, remote, config, None)
     }
 
-    pub fn new_with_crypto(
-        conv: u32,
-        socket: UdpSocket<'a>,
-        remote: IpEndpoint,
-        config: EmbKcpConfig,
-        crypto: Option<Box<dyn EmbKcpCrypto>>,
-    ) -> Self {
+    pub fn new_with_crypto(conv: u32, socket: UdpSocket<'a>, remote: IpEndpoint, config: EmbKcpConfig, crypto: Option<Box<dyn EmbKcpCrypto>>) -> Self {
         let pending: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
         let pending_for_kcp = pending.clone();
         let output: KcpOutputFn = Box::new(move |data: &[u8]| {
@@ -43,40 +37,16 @@ impl<'a> EmbKcpSession<'a> {
         });
         let kcp = Kcp::new(conv, output);
 
-        let effective_mtu = if let Some(ref c) = crypto {
-            config.mtu.saturating_sub(c.overhead())
-        } else {
-            config.mtu
-        };
+        let effective_mtu = if let Some(ref c) = crypto { config.mtu.saturating_sub(c.overhead()) } else { config.mtu };
 
-        let mut session = Self {
-            kcp,
-            pending,
-            socket,
-            remote,
-            clock: EmbassyClock,
-            config,
-            crypto,
-            recv_buf: Vec::new(),
-        };
+        let mut session = Self { kcp, pending, socket, remote, clock: EmbassyClock, config, crypto, recv_buf: Vec::new() };
 
         session.recv_buf.resize(1500, 0);
 
-        session.kcp.set_nodelay(
-            session.config.nodelay,
-            session.config.interval,
-            session.config.resend,
-            session.config.nc,
-        );
-        session
-            .kcp
-            .set_wndsize(session.config.sndwnd, session.config.rcvwnd);
+        session.kcp.set_nodelay(session.config.nodelay, session.config.interval, session.config.resend, session.config.nc);
+        session.kcp.set_wndsize(session.config.sndwnd, session.config.rcvwnd);
         if let Err(e) = session.kcp.set_mtu(effective_mtu) {
-            log::warn!(
-                "EmbKcpSession: set_mtu({}) failed: {:?}. KCP MTU unchanged",
-                effective_mtu,
-                e
-            );
+            log::warn!("EmbKcpSession: set_mtu({}) failed: {:?}. KCP MTU unchanged", effective_mtu, e);
         }
         session.kcp.set_rx_minrto(session.config.rx_minrto);
         session.kcp.set_dead_link(session.config.dead_link);
@@ -146,11 +116,7 @@ impl<'a> EmbKcpSession<'a> {
         let delay_ms = next_update_ms.saturating_sub(ts).max(1);
         let deadline = Instant::now() + Duration::from_millis(delay_ms as u64);
 
-        let result = embassy_futures::select::select(
-            async { self.socket.recv_from(&mut self.recv_buf).await },
-            embassy_time::Timer::at(deadline),
-        )
-        .await;
+        let result = embassy_futures::select::select(async { self.socket.recv_from(&mut self.recv_buf).await }, embassy_time::Timer::at(deadline)).await;
 
         match result {
             embassy_futures::select::Either::First(Ok((n, _meta))) => {
@@ -198,10 +164,7 @@ impl<'a> EmbKcpSession<'a> {
                 match crypto.encrypt(self.kcp.conv(), &pkt) {
                     Some(encrypted) => encrypted,
                     None => {
-                        log::error!(
-                            "KCP encrypt failed, dropping packet (conv={})",
-                            self.kcp.conv()
-                        );
+                        log::error!("KCP encrypt failed, dropping packet (conv={})", self.kcp.conv());
                         continue;
                     }
                 }

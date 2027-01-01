@@ -54,12 +54,7 @@ pub struct Connection {
 
 impl Connection {
     pub fn new(stream: Stream) -> Self {
-        Self {
-            stream,
-            buf: Vec::new(),
-            pos: 0,
-            filled: 0,
-        }
+        Self { stream, buf: Vec::new(), pos: 0, filled: 0 }
     }
 
     pub fn tcp(&self) -> &TcpStream {

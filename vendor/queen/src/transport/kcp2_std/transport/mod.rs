@@ -8,8 +8,7 @@ use tokio::net::UdpSocket;
 
 type RecvFuture<'a> = Pin<Box<dyn Future<Output = io::Result<usize>> + Send + 'a>>;
 
-type RecvFromFuture<'a> =
-    Pin<Box<dyn Future<Output = io::Result<(usize, SocketAddr)>> + Send + 'a>>;
+type RecvFromFuture<'a> = Pin<Box<dyn Future<Output = io::Result<(usize, SocketAddr)>> + Send + 'a>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BatchSendResult {
@@ -33,20 +32,13 @@ pub trait KcpTransport: Send + Sync {
         0
     }
 
-    fn try_send_batch_to(
-        &self,
-        packets: &[&[u8]],
-        target: SocketAddr,
-    ) -> io::Result<BatchSendResult> {
+    fn try_send_batch_to(&self, packets: &[&[u8]], target: SocketAddr) -> io::Result<BatchSendResult> {
         let mut sent = 0;
         for buf in packets {
             match self.try_send_to(buf, target) {
                 Ok(_) => sent += 1,
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    return Ok(BatchSendResult::Partial {
-                        sent,
-                        remaining: packets.len() - sent,
-                    });
+                    return Ok(BatchSendResult::Partial { sent, remaining: packets.len() - sent });
                 }
                 Err(e) => return Err(e),
             }
@@ -60,10 +52,7 @@ pub trait KcpTransport: Send + Sync {
             match self.try_send(buf) {
                 Ok(_) => sent += 1,
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    return Ok(BatchSendResult::Partial {
-                        sent,
-                        remaining: packets.len() - sent,
-                    });
+                    return Ok(BatchSendResult::Partial { sent, remaining: packets.len() - sent });
                 }
                 Err(e) => return Err(e),
             }
@@ -88,13 +77,7 @@ pub struct BatchRecvSlot<'a> {
 
 impl<'a> BatchRecvSlot<'a> {
     pub fn new(buf: &'a mut [u8]) -> Self {
-        Self {
-            buf,
-            n: 0,
-            addr: "0.0.0.0:0"
-                .parse()
-                .expect("static SocketAddr literal is valid"),
-        }
+        Self { buf, n: 0, addr: "0.0.0.0:0".parse().expect("static SocketAddr literal is valid") }
     }
 }
 
@@ -104,9 +87,7 @@ pub struct UdpTransport {
 
 impl UdpTransport {
     pub fn new(socket: UdpSocket) -> Self {
-        Self {
-            socket: Arc::new(socket),
-        }
+        Self { socket: Arc::new(socket) }
     }
 
     pub fn from_arc(socket: Arc<UdpSocket>) -> Self {
@@ -142,9 +123,7 @@ impl KcpTransport for UdpTransport {
 
 impl std::fmt::Debug for UdpTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UdpTransport")
-            .field("local_addr", &self.socket.local_addr().ok())
-            .finish()
+        f.debug_struct("UdpTransport").field("local_addr", &self.socket.local_addr().ok()).finish()
     }
 }
 
@@ -173,11 +152,7 @@ impl<T: KcpTransport + ?Sized> KcpTransport for Arc<T> {
         (**self).overhead()
     }
 
-    fn try_send_batch_to(
-        &self,
-        packets: &[&[u8]],
-        target: SocketAddr,
-    ) -> io::Result<BatchSendResult> {
+    fn try_send_batch_to(&self, packets: &[&[u8]], target: SocketAddr) -> io::Result<BatchSendResult> {
         (**self).try_send_batch_to(packets, target)
     }
 

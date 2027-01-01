@@ -17,21 +17,11 @@ pub struct KcpNoDelay {
 
 impl KcpNoDelay {
     pub fn normal() -> Self {
-        Self {
-            nodelay: false,
-            interval_ms: 40,
-            fast_resend: 0,
-            no_congestion_control: false,
-        }
+        Self { nodelay: false, interval_ms: 40, fast_resend: 0, no_congestion_control: false }
     }
 
     pub fn fast() -> Self {
-        Self {
-            nodelay: true,
-            interval_ms: 10,
-            fast_resend: 2,
-            no_congestion_control: true,
-        }
+        Self { nodelay: true, interval_ms: 10, fast_resend: 2, no_congestion_control: true }
     }
 }
 
@@ -56,20 +46,11 @@ pub struct KcpConfig {
 
 impl KcpConfig {
     pub fn new(conv: u32) -> Self {
-        Self {
-            conv,
-            mtu: 1400,
-            send_window: 128,
-            recv_window: 128,
-            nodelay: KcpNoDelay::normal(),
-        }
+        Self { conv, mtu: 1400, send_window: 128, recv_window: 128, nodelay: KcpNoDelay::normal() }
     }
 
     pub fn fast(conv: u32) -> Self {
-        Self {
-            nodelay: KcpNoDelay::fast(),
-            ..Self::new(conv)
-        }
+        Self { nodelay: KcpNoDelay::fast(), ..Self::new(conv) }
     }
 }
 
@@ -104,38 +85,19 @@ impl std::fmt::Debug for KcpSession {
 impl KcpSession {
     pub fn new(config: KcpConfig) -> Result<Self> {
         if config.mtu <= 0 || config.send_window == 0 || config.recv_window == 0 {
-            return Err(Error::InvalidConfig(
-                "KCP 配置非法：mtu/send_window/recv_window 必须为正数".into(),
-            ));
+            return Err(Error::InvalidConfig("KCP 配置非法：mtu/send_window/recv_window 必须为正数".into()));
         }
 
-        let raw = unsafe {
-            ffi::nest_kcp_create(
-                config.conv,
-                config.mtu,
-                config.send_window,
-                config.recv_window,
-            )
-        };
-        let ptr = NonNull::new(raw)
-            .ok_or_else(|| Error::Other("nest_kcp_create 返回空指针（内存不足）".into()))?;
-        let session = Self {
-            ptr,
-            config: config.clone(),
-        };
+        let raw = unsafe { ffi::nest_kcp_create(config.conv, config.mtu, config.send_window, config.recv_window) };
+        let ptr = NonNull::new(raw).ok_or_else(|| Error::Other("nest_kcp_create 返回空指针（内存不足）".into()))?;
+        let session = Self { ptr, config: config.clone() };
         session.apply_nodelay(&config.nodelay);
         Ok(session)
     }
 
     fn apply_nodelay(&self, nodelay: &KcpNoDelay) {
         unsafe {
-            ffi::nest_kcp_set_nodelay(
-                self.ptr.as_ptr(),
-                nodelay.nodelay as c_int,
-                nodelay.interval_ms,
-                nodelay.fast_resend,
-                nodelay.no_congestion_control as c_int,
-            );
+            ffi::nest_kcp_set_nodelay(self.ptr.as_ptr(), nodelay.nodelay as c_int, nodelay.interval_ms, nodelay.fast_resend, nodelay.no_congestion_control as c_int);
         }
     }
 
@@ -158,11 +120,7 @@ impl KcpSession {
         }
 
         let rc = unsafe { ffi::nest_kcp_send(self.ptr.as_ptr(), payload.as_ptr(), payload.len()) };
-        if rc == codes::OK {
-            Ok(())
-        } else {
-            Err(map_rc(rc, "send"))
-        }
+        if rc == codes::OK { Ok(()) } else { Err(map_rc(rc, "send")) }
     }
 
     pub fn recv(&mut self) -> Result<Option<Vec<u8>>> {
@@ -173,16 +131,11 @@ impl KcpSession {
         let mut buf = vec![0u8; size as usize];
         let mut out_len = 0usize;
 
-        let rc = unsafe {
-            ffi::nest_kcp_recv(self.ptr.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut out_len)
-        };
+        let rc = unsafe { ffi::nest_kcp_recv(self.ptr.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut out_len) };
         match rc {
             1 => {
                 if out_len > buf.len() {
-                    return Err(Error::Other(format!(
-                        "nest_kcp_recv 返回长度 {out_len} 超出缓冲区 {}",
-                        buf.len()
-                    )));
+                    return Err(Error::Other(format!("nest_kcp_recv 返回长度 {out_len} 超出缓冲区 {}", buf.len())));
                 }
                 buf.truncate(out_len);
                 Ok(Some(buf))
@@ -194,11 +147,7 @@ impl KcpSession {
 
     pub fn update(&mut self, now_ms: u32) -> Result<()> {
         let rc = unsafe { ffi::nest_kcp_update(self.ptr.as_ptr(), now_ms) };
-        if rc == codes::OK {
-            Ok(())
-        } else {
-            Err(map_rc(rc, "update"))
-        }
+        if rc == codes::OK { Ok(()) } else { Err(map_rc(rc, "update")) }
     }
 
     pub fn input(&mut self, data: &[u8]) -> Result<()> {
@@ -207,11 +156,7 @@ impl KcpSession {
         }
 
         let rc = unsafe { ffi::nest_kcp_input(self.ptr.as_ptr(), data.as_ptr(), data.len()) };
-        if rc == codes::OK {
-            Ok(())
-        } else {
-            Err(map_rc(rc, "input"))
-        }
+        if rc == codes::OK { Ok(()) } else { Err(map_rc(rc, "input")) }
     }
 
     pub fn pending_bytes(&self) -> usize {
@@ -237,16 +182,11 @@ impl KcpSession {
             let mut buf = vec![0u8; cap];
             let mut out_len = 0usize;
 
-            let rc = unsafe {
-                ffi::nest_kcp_flush(self.ptr.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut out_len)
-            };
+            let rc = unsafe { ffi::nest_kcp_flush(self.ptr.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut out_len) };
             match rc {
                 1 => {
                     if out_len > buf.len() {
-                        return Err(Error::Other(format!(
-                            "nest_kcp_flush 返回长度 {out_len} 超出缓冲区 {}",
-                            buf.len()
-                        )));
+                        return Err(Error::Other(format!("nest_kcp_flush 返回长度 {out_len} 超出缓冲区 {}", buf.len())));
                     }
                     buf.truncate(out_len);
                     return Ok(Some(buf));
@@ -286,10 +226,7 @@ mod tests {
     fn invalid_config_is_rejected() {
         let mut cfg = KcpConfig::new(1);
         cfg.mtu = 0;
-        assert!(matches!(
-            KcpSession::new(cfg).unwrap_err(),
-            Error::InvalidConfig(_)
-        ));
+        assert!(matches!(KcpSession::new(cfg).unwrap_err(), Error::InvalidConfig(_)));
         let mut cfg = KcpConfig::new(1);
         cfg.send_window = 0;
         assert!(KcpSession::new(cfg).is_err());
@@ -301,10 +238,7 @@ mod tests {
     #[test]
     fn empty_message_is_rejected() {
         let mut session = KcpSession::new(KcpConfig::new(1)).unwrap();
-        assert!(matches!(
-            session.send(&[]).unwrap_err(),
-            Error::InvalidInput(_)
-        ));
+        assert!(matches!(session.send(&[]).unwrap_err(), Error::InvalidInput(_)));
     }
 
     #[test]
@@ -347,9 +281,7 @@ mod tests {
     fn multiple_messages_keep_boundaries_and_order() {
         let mut a = KcpSession::new(KcpConfig::fast(7)).unwrap();
         let mut b = KcpSession::new(KcpConfig::fast(7)).unwrap();
-        let messages: Vec<Vec<u8>> = (0..5)
-            .map(|i| format!("message-{i}-{}", "x".repeat(i * 7)).into_bytes())
-            .collect();
+        let messages: Vec<Vec<u8>> = (0..5).map(|i| format!("message-{i}-{}", "x".repeat(i * 7)).into_bytes()).collect();
         for msg in &messages {
             a.send(msg).unwrap();
         }
@@ -387,11 +319,7 @@ mod tests {
         while let Some(packet) = session.flush_packet().unwrap() {
             seen += 1;
             assert!(!packet.is_empty());
-            assert!(
-                packet.len() <= 1400,
-                "单条报文不应超过 MTU: {}",
-                packet.len()
-            );
+            assert!(packet.len() <= 1400, "单条报文不应超过 MTU: {}", packet.len());
         }
         assert_eq!(seen, total_packets);
         assert!(!session.has_pending_output());

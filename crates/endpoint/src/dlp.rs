@@ -25,32 +25,20 @@ struct RawHit {
     token_type: Option<&'static str>,
 }
 
-static ID_CARD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"[1-9][0-9]{5}(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx]",
-    )
-    .expect("valid id card regex")
-});
+static ID_CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[1-9][0-9]{5}(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx]").expect("valid id card regex"));
 
-static BANK_CARD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[0-9](?:[ -]?[0-9]){15,18}").expect("valid bank card regex"));
+static BANK_CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9](?:[ -]?[0-9]){15,18}").expect("valid bank card regex"));
 
 static API_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})")
         .expect("valid api token regex")
 });
 
-static PASSWORD_ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(?:password|passwd|pwd|secret|密码)\s*[:=：]\s*([^\s,;，；"'“”]{3,128})"#)
-        .expect("valid password regex")
-});
+static PASSWORD_ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(?:password|passwd|pwd|secret|密码)\s*[:=：]\s*([^\s,;，；"'“”]{3,128})"#).expect("valid password regex"));
 
-static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").expect("valid email regex")
-});
+static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").expect("valid email regex"));
 
-static PHONE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"1[3-9][0-9]{9}").expect("valid phone regex"));
+static PHONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"1[3-9][0-9]{9}").expect("valid phone regex"));
 
 pub(crate) fn detect_sensitive(text: &str, keywords: &[String]) -> Vec<SensitiveMatch> {
     let hits = collect_hits(text, keywords);
@@ -59,22 +47,9 @@ pub(crate) fn detect_sensitive(text: &str, keywords: &[String]) -> Vec<Sensitive
     }
     let preview = build_masked_preview(text, &hits);
     let mut results = Vec::new();
-    for rule in [
-        "api_token",
-        "password",
-        "id_card",
-        "bank_card",
-        "phone",
-        "email",
-    ] {
+    for rule in ["api_token", "password", "id_card", "bank_card", "phone", "email"] {
         if let Some(hit) = hits.iter().find(|hit| hit.rule == rule) {
-            results.push(SensitiveMatch {
-                rule: rule.to_string(),
-                severity: hit.severity,
-                preview: preview.clone(),
-                keyword: None,
-                token_type: hit.token_type.map(str::to_string),
-            });
+            results.push(SensitiveMatch { rule: rule.to_string(), severity: hit.severity, preview: preview.clone(), keyword: None, token_type: hit.token_type.map(str::to_string) });
         }
     }
     let mut seen_keywords: Vec<String> = Vec::new();
@@ -83,13 +58,7 @@ pub(crate) fn detect_sensitive(text: &str, keywords: &[String]) -> Vec<Sensitive
             && !seen_keywords.iter().any(|seen| seen == keyword)
         {
             seen_keywords.push(keyword.clone());
-            results.push(SensitiveMatch {
-                rule: "keyword".to_string(),
-                severity: hit.severity,
-                preview: preview.clone(),
-                keyword: Some(keyword.clone()),
-                token_type: None,
-            });
+            results.push(SensitiveMatch { rule: "keyword".to_string(), severity: hit.severity, preview: preview.clone(), keyword: Some(keyword.clone()), token_type: None });
         }
     }
     results
@@ -127,15 +96,7 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
         let raw = matched.as_str();
         let token_type = token_type(raw);
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "api_token",
-            severity: Severity::Critical,
-            start,
-            end,
-            raw: raw.to_string(),
-            keyword: None,
-            token_type,
-        });
+        hits.push(RawHit { rule: "api_token", severity: Severity::Critical, start, end, raw: raw.to_string(), keyword: None, token_type });
     }
 
     let mut id_ranges = Vec::new();
@@ -147,44 +108,21 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
         }
         id_ranges.push((start, end));
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "id_card",
-            severity: Severity::High,
-            start,
-            end,
-            raw: matched.as_str().to_string(),
-            keyword: None,
-            token_type: None,
-        });
+        hits.push(RawHit { rule: "id_card", severity: Severity::High, start, end, raw: matched.as_str().to_string(), keyword: None, token_type: None });
     }
 
     for matched in BANK_CARD.find_iter(text) {
         let start = matched.start();
         let end = matched.end();
-        if !word_boundaries(text, start, end)
-            || overlaps(&claimed, start, end)
-            || overlaps(&id_ranges, start, end)
-        {
+        if !word_boundaries(text, start, end) || overlaps(&claimed, start, end) || overlaps(&id_ranges, start, end) {
             continue;
         }
-        let digits: String = matched
-            .as_str()
-            .chars()
-            .filter(char::is_ascii_digit)
-            .collect();
+        let digits: String = matched.as_str().chars().filter(char::is_ascii_digit).collect();
         if !(16..=19).contains(&digits.len()) || !luhn_valid(&digits) {
             continue;
         }
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "bank_card",
-            severity: Severity::High,
-            start,
-            end,
-            raw: matched.as_str().to_string(),
-            keyword: None,
-            token_type: None,
-        });
+        hits.push(RawHit { rule: "bank_card", severity: Severity::High, start, end, raw: matched.as_str().to_string(), keyword: None, token_type: None });
     }
 
     for capture in PASSWORD_ASSIGNMENT.captures_iter(text) {
@@ -197,15 +135,7 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
             continue;
         }
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "password",
-            severity: Severity::Critical,
-            start,
-            end,
-            raw: value.as_str().to_string(),
-            keyword: None,
-            token_type: None,
-        });
+        hits.push(RawHit { rule: "password", severity: Severity::Critical, start, end, raw: value.as_str().to_string(), keyword: None, token_type: None });
     }
 
     for matched in EMAIL.find_iter(text) {
@@ -215,15 +145,7 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
             continue;
         }
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "email",
-            severity: Severity::High,
-            start,
-            end,
-            raw: matched.as_str().to_string(),
-            keyword: None,
-            token_type: None,
-        });
+        hits.push(RawHit { rule: "email", severity: Severity::High, start, end, raw: matched.as_str().to_string(), keyword: None, token_type: None });
     }
 
     for matched in PHONE.find_iter(text) {
@@ -233,15 +155,7 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
             continue;
         }
         claimed.push((start, end));
-        hits.push(RawHit {
-            rule: "phone",
-            severity: Severity::High,
-            start,
-            end,
-            raw: matched.as_str().to_string(),
-            keyword: None,
-            token_type: None,
-        });
+        hits.push(RawHit { rule: "phone", severity: Severity::High, start, end, raw: matched.as_str().to_string(), keyword: None, token_type: None });
     }
 
     for keyword in keywords {
@@ -260,15 +174,7 @@ fn collect_hits(text: &str, keywords: &[String]) -> Vec<RawHit> {
                 continue;
             }
             claimed.push((start, end));
-            hits.push(RawHit {
-                rule: "keyword",
-                severity: Severity::Critical,
-                start,
-                end,
-                raw: matched.as_str().to_string(),
-                keyword: Some(keyword.to_string()),
-                token_type: None,
-            });
+            hits.push(RawHit { rule: "keyword", severity: Severity::Critical, start, end, raw: matched.as_str().to_string(), keyword: Some(keyword.to_string()), token_type: None });
         }
     }
 
@@ -308,9 +214,7 @@ fn build_masked_preview(text: &str, hits: &[RawHit]) -> String {
 }
 
 fn overlaps(ranges: &[(usize, usize)], start: usize, end: usize) -> bool {
-    ranges
-        .iter()
-        .any(|(range_start, range_end)| start < *range_end && *range_start < end)
+    ranges.iter().any(|(range_start, range_end)| start < *range_end && *range_start < end)
 }
 
 fn word_boundaries(text: &str, start: usize, end: usize) -> bool {
@@ -322,8 +226,7 @@ fn word_boundaries(text: &str, start: usize, end: usize) -> bool {
 fn email_boundaries(text: &str, start: usize, end: usize) -> bool {
     let before = text[..start].chars().next_back();
     let after = text[end..].chars().next();
-    let local_char =
-        |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '%' | '+' | '-');
+    let local_char = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '%' | '+' | '-');
     !before.is_some_and(local_char) && !after.is_some_and(is_word_char)
 }
 
@@ -377,10 +280,7 @@ mod tests {
     use super::*;
 
     fn assert_masked(preview: &str, secret: &str) {
-        assert!(
-            !preview.contains(secret),
-            "preview exposed secret: {preview}"
-        );
+        assert!(!preview.contains(secret), "preview exposed secret: {preview}");
         assert!(preview.contains('*'), "preview was not masked: {preview}");
     }
 
@@ -429,20 +329,14 @@ mod tests {
         ];
         for token in tokens {
             let matches = detect_sensitive(&format!("token={token}"), &[]);
-            let token_match = matches
-                .iter()
-                .find(|item| item.rule == "api_token")
-                .expect("api token detection");
+            let token_match = matches.iter().find(|item| item.rule == "api_token").expect("api token detection");
             assert!(token_match.token_type.is_some());
             assert_masked(&token_match.preview, token);
         }
 
         let password = "Sup3rSecret!";
         let matches = detect_sensitive(&format!("password={password}"), &[]);
-        let password_match = matches
-            .iter()
-            .find(|item| item.rule == "password")
-            .expect("password detection");
+        let password_match = matches.iter().find(|item| item.rule == "password").expect("password detection");
         assert_eq!(password_match.severity, Severity::Critical);
         assert_masked(&password_match.preview, password);
 
@@ -453,17 +347,11 @@ mod tests {
 
         let keyword = "绝密项目";
         let matches = detect_sensitive("这是绝密项目的内部资料", &[keyword.to_string()]);
-        let keyword_match = matches
-            .iter()
-            .find(|item| item.rule == "keyword")
-            .expect("keyword detection");
+        let keyword_match = matches.iter().find(|item| item.rule == "keyword").expect("keyword detection");
         assert_eq!(keyword_match.keyword.as_deref(), Some(keyword));
         assert_masked(&keyword_match.preview, keyword);
 
-        let matches = detect_sensitive(
-            "Contains secretkeyword value",
-            &["SecretKeyword".to_string()],
-        );
+        let matches = detect_sensitive("Contains secretkeyword value", &["SecretKeyword".to_string()]);
         assert!(matches.iter().any(|item| item.rule == "keyword"));
         assert_masked(&matches[0].preview, "secretkeyword");
     }

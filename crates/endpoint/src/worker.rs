@@ -12,10 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::activity::{self, ActivityKey};
-use crate::api::{
-    AGENT_VERSION, AgentApi, CommandResultRequest, HeartbeatRequest, RegisterRequest,
-    RemoteCommand, ScreenshotRecord,
-};
+use crate::api::{AGENT_VERSION, AgentApi, CommandResultRequest, HeartbeatRequest, RegisterRequest, RemoteCommand, ScreenshotRecord};
 use crate::browser_history::{self, BrowserHistoryMonitor, BrowserHistoryScan};
 use crate::clock::now_rfc3339;
 use crate::config::EndpointPolicy;
@@ -25,10 +22,7 @@ use crate::domain;
 use crate::error::EndpointError;
 use crate::model::{EndpointEvent, EventKind, RemoteMessage, Severity};
 use crate::processes;
-use crate::runtime::{
-    ErrorSource, RegistrationState, RuntimeState, effective_policy, lock_state,
-    persist_registration, record_event, record_events,
-};
+use crate::runtime::{ErrorSource, RegistrationState, RuntimeState, effective_policy, lock_state, persist_registration, record_event, record_events};
 use crate::screen::{CaptureFn, CapturedFrame, MAX_SCREENSHOT_BYTES};
 use crate::spool::{EVENT_BATCH_LIMIT, Spool};
 use crate::storage::truncate_text;
@@ -51,27 +45,18 @@ pub(crate) struct WaitSignal {
 
 impl WaitSignal {
     pub(crate) fn new() -> Self {
-        Self {
-            pending: Mutex::new(false),
-            condvar: Condvar::new(),
-        }
+        Self { pending: Mutex::new(false), condvar: Condvar::new() }
     }
 
     pub(crate) fn notify(&self) {
-        let mut pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut pending = self.pending.lock().unwrap_or_else(|error| error.into_inner());
         *pending = true;
         self.condvar.notify_all();
     }
 
     pub(crate) fn wait(&self, duration: Duration, stop: &AtomicBool) -> bool {
         let deadline = Instant::now() + duration;
-        let mut pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut pending = self.pending.lock().unwrap_or_else(|error| error.into_inner());
         loop {
             if *pending {
                 *pending = false;
@@ -85,10 +70,7 @@ impl WaitSignal {
                 return false;
             }
             let remaining = deadline.saturating_duration_since(now);
-            let (guard, timeout) = self
-                .condvar
-                .wait_timeout(pending, remaining)
-                .unwrap_or_else(|error| error.into_inner());
+            let (guard, timeout) = self.condvar.wait_timeout(pending, remaining).unwrap_or_else(|error| error.into_inner());
             pending = guard;
             if timeout.timed_out() && !*pending {
                 return false;
@@ -114,15 +96,8 @@ struct HostInfo {
 
 impl HostInfo {
     fn collect() -> Self {
-        let hostname = sysinfo::System::host_name()
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "localhost".to_string());
-        let os_version = sysinfo::System::long_os_version()
-            .ok()
-            .map(|value| value.trim().to_string())
-            .unwrap_or_default();
+        let hostname = sysinfo::System::host_name().ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).unwrap_or_else(|| "localhost".to_string());
+        let os_version = sysinfo::System::long_os_version().ok().map(|value| value.trim().to_string()).unwrap_or_default();
         Self {
             hostname: truncate_text(&hostname, 255),
             os: std::env::consts::OS.to_string(),
@@ -266,8 +241,7 @@ impl Worker {
             if self.stop.load(Ordering::Acquire) {
                 break;
             }
-            let collector_result =
-                std::panic::catch_unwind(AssertUnwindSafe(|| self.tick_collectors(now)));
+            let collector_result = std::panic::catch_unwind(AssertUnwindSafe(|| self.tick_collectors(now)));
             if collector_result.is_err() {
                 let mut state = lock_state(&self.state);
                 state.set_error(ErrorSource::Collector, "collector task panicked");
@@ -290,39 +264,25 @@ impl Worker {
     fn next_deadline(&self) -> Instant {
         let (config, registered, policy, recording) = {
             let state = lock_state(&self.state);
-            (
-                state.config.clone(),
-                state.registration.is_registered(),
-                effective_policy(&state),
-                state.recording,
-            )
+            (state.config.clone(), state.registration.is_registered(), effective_policy(&state), state.recording)
         };
         let mut deadline = Instant::now() + Duration::from_millis(500);
         if self.api.is_some() && !config.server_url.is_empty() {
             if registered {
-                deadline = deadline
-                    .min(self.next_heartbeat)
-                    .min(self.next_control)
-                    .min(self.next_upload);
+                deadline = deadline.min(self.next_heartbeat).min(self.next_control).min(self.next_upload);
             } else if !config.enrollment_token.is_empty() {
                 deadline = deadline.min(self.next_register);
             }
         }
         if config.enabled && policy.capture_enabled {
-            if policy.activity_enabled
-                || policy.communication_tracking_enabled
-                || policy.internet_tracking_enabled
-                || policy.domain_policy_enabled
-            {
+            if policy.activity_enabled || policy.communication_tracking_enabled || policy.internet_tracking_enabled || policy.domain_policy_enabled {
                 deadline = deadline.min(self.next_activity);
             }
             if policy.process_tracking_enabled {
                 deadline = deadline.min(self.next_process);
             }
             if policy.internet_tracking_enabled {
-                deadline = deadline
-                    .min(self.next_browser_history)
-                    .min(self.next_connections);
+                deadline = deadline.min(self.next_browser_history).min(self.next_connections);
             }
             if recording {
                 deadline = deadline.min(self.next_recording);
@@ -434,25 +394,15 @@ impl Worker {
                 let mut permissions = BTreeMap::new();
                 permissions.insert("screen".to_string(), state.permissions.screen.clone());
                 permissions.insert("clipboard".to_string(), state.permissions.clipboard.clone());
-                permissions.insert(
-                    "accessibility".to_string(),
-                    state.permissions.accessibility.clone(),
-                );
-                permissions.insert(
-                    "browserHistory".to_string(),
-                    state.permissions.browser_history.clone(),
-                );
+                permissions.insert("accessibility".to_string(), state.permissions.accessibility.clone());
+                permissions.insert("browserHistory".to_string(), state.permissions.browser_history.clone());
                 let request = HeartbeatRequest {
                     agent_version: self.host.agent_version.clone(),
                     hostname: self.host.hostname.clone(),
                     os: self.host.os.clone(),
                     os_version: self.host.os_version.clone(),
                     arch: self.host.arch.clone(),
-                    status: if capture_enabled {
-                        "active".to_string()
-                    } else {
-                        "paused".to_string()
-                    },
+                    status: if capture_enabled { "active".to_string() } else { "paused".to_string() },
                     local_ip: local_ip.clone(),
                     current_app: state.current_app.clone(),
                     current_window: state.current_window_title.clone(),
@@ -498,11 +448,7 @@ impl Worker {
         }
         let token = {
             let state = lock_state(&self.state);
-            if state.registration.is_registered() {
-                Some(state.registration.device_token.clone())
-            } else {
-                None
-            }
+            if state.registration.is_registered() { Some(state.registration.device_token.clone()) } else { None }
         };
         let Some(token) = token else {
             return;
@@ -560,15 +506,9 @@ impl Worker {
         let registration = {
             let mut state = lock_state(&self.state);
             let message = state.registration.last_remote_message.clone();
-            state.registration = RegistrationState {
-                last_remote_message: message,
-                ..RegistrationState::default()
-            };
+            state.registration = RegistrationState { last_remote_message: message, ..RegistrationState::default() };
             state.last_connected_at = None;
-            state.set_error(
-                ErrorSource::Network,
-                format!("{context}: device token rejected (HTTP 401); registration cleared"),
-            );
+            state.set_error(ErrorSource::Network, format!("{context}: device token rejected (HTTP 401); registration cleared"));
             state.registration.clone()
         };
         self.save_registration(&registration);
@@ -584,10 +524,7 @@ impl Worker {
             }
             Err(error) => {
                 let mut state = lock_state(&self.state);
-                state.set_error(
-                    ErrorSource::Storage,
-                    format!("persist registration: {error}"),
-                );
+                state.set_error(ErrorSource::Storage, format!("persist registration: {error}"));
             }
         }
     }
@@ -598,11 +535,7 @@ impl Worker {
         }
         let token = {
             let state = lock_state(&self.state);
-            if state.registration.is_registered() {
-                Some(state.registration.device_token.clone())
-            } else {
-                None
-            }
+            if state.registration.is_registered() { Some(state.registration.device_token.clone()) } else { None }
         };
         if self.api.is_none() {
             self.next_upload = Instant::now() + Duration::from_secs(5);
@@ -650,10 +583,7 @@ impl Worker {
                             }
                         }
                         if let Err(error) = remove_result {
-                            state.set_error(
-                                ErrorSource::Storage,
-                                format!("remove uploaded event batch: {error}"),
-                            );
+                            state.set_error(ErrorSource::Storage, format!("remove uploaded event batch: {error}"));
                         }
                     }
                     self.upload_backoff = Duration::from_secs(1);
@@ -708,13 +638,7 @@ impl Worker {
             if bytes.len() > MAX_SCREENSHOT_BYTES {
                 let quarantine_result = self.spool.quarantine_screenshot(&item);
                 let mut state = lock_state(&self.state);
-                state.set_error(
-                    ErrorSource::Storage,
-                    format!(
-                        "screenshot {} exceeds {MAX_SCREENSHOT_BYTES} bytes and was dropped",
-                        item.meta.frame_id
-                    ),
-                );
+                state.set_error(ErrorSource::Storage, format!("screenshot {} exceeds {MAX_SCREENSHOT_BYTES} bytes and was dropped", item.meta.frame_id));
                 if let Err(error) = quarantine_result {
                     state.set_error(ErrorSource::Storage, error.to_string());
                 }
@@ -744,10 +668,7 @@ impl Worker {
                             }
                         }
                         if let Err(error) = remove_result {
-                            state.set_error(
-                                ErrorSource::Storage,
-                                format!("remove uploaded screenshot: {error}"),
-                            );
+                            state.set_error(ErrorSource::Storage, format!("remove uploaded screenshot: {error}"));
                         }
                     }
                     self.upload_backoff = Duration::from_secs(1);
@@ -790,12 +711,7 @@ impl Worker {
         }
     }
 
-    fn refresh_spool_after_reject(
-        &self,
-        context: &str,
-        error: &crate::api::ApiError,
-        quarantine_result: Result<(), EndpointError>,
-    ) {
+    fn refresh_spool_after_reject(&self, context: &str, error: &crate::api::ApiError, quarantine_result: Result<(), EndpointError>) {
         let pending = self.spool.pending_count();
         let mut state = lock_state(&self.state);
         state.set_error(ErrorSource::Network, error.message(context));
@@ -820,11 +736,7 @@ impl Worker {
     fn tick_collectors(&mut self, now: Instant) {
         let policy = {
             let state = lock_state(&self.state);
-            if state.config.enabled {
-                Some(effective_policy(&state))
-            } else {
-                None
-            }
+            if state.config.enabled { Some(effective_policy(&state)) } else { None }
         };
         let Some(policy) = policy.filter(|policy| policy.capture_enabled) else {
             self.pause_collectors(now);
@@ -833,11 +745,7 @@ impl Worker {
 
         self.sync_recording_state(&policy);
 
-        if policy.activity_enabled
-            || policy.communication_tracking_enabled
-            || policy.internet_tracking_enabled
-            || policy.domain_policy_enabled
-        {
+        if policy.activity_enabled || policy.communication_tracking_enabled || policy.internet_tracking_enabled || policy.domain_policy_enabled {
             if now >= self.next_activity {
                 self.poll_foreground(&policy, now);
                 self.next_activity = Instant::now() + Duration::from_millis(1500);
@@ -849,10 +757,7 @@ impl Worker {
         if policy.process_tracking_enabled {
             if now >= self.next_process {
                 self.poll_processes();
-                let interval = policy
-                    .activity_interval_secs
-                    .saturating_mul(6)
-                    .clamp(30, 600);
+                let interval = policy.activity_interval_secs.saturating_mul(6).clamp(30, 600);
                 self.next_process = Instant::now() + Duration::from_secs(interval);
             }
         } else {
@@ -943,23 +848,13 @@ impl Worker {
 
     fn poll_foreground(&mut self, policy: &EndpointPolicy, now: Instant) {
         let foreground = { lock_state(&self.state).foreground.clone() };
-        let current = match foreground
-            .map(|provider| provider())
-            .unwrap_or_else(activity::current_foreground)
-        {
+        let current = match foreground.map(|provider| provider()).unwrap_or_else(activity::current_foreground) {
             Ok(current) => current,
             Err(error) => {
-                let should_record = policy.activity_enabled
-                    && self
-                        .activity_error_at
-                        .map(|at| now.saturating_duration_since(at) >= Duration::from_secs(60))
-                        .unwrap_or(true);
+                let should_record = policy.activity_enabled && self.activity_error_at.map(|at| now.saturating_duration_since(at) >= Duration::from_secs(60)).unwrap_or(true);
                 if should_record {
                     let mut state = lock_state(&self.state);
-                    state.set_error(
-                        ErrorSource::Activity,
-                        format!("foreground activity unavailable: {error}"),
-                    );
+                    state.set_error(ErrorSource::Activity, format!("foreground activity unavailable: {error}"));
                     self.activity_error_at = Some(now);
                 }
                 return;
@@ -998,10 +893,7 @@ impl Worker {
         if !window_changed {
             return;
         }
-        let duration_secs = self
-            .last_activity_at
-            .map(|at| now.saturating_duration_since(at).as_secs())
-            .filter(|secs| *secs > 0);
+        let duration_secs = self.last_activity_at.map(|at| now.saturating_duration_since(at).as_secs()).filter(|secs| *secs > 0);
         self.last_activity_key = Some(key);
         self.last_activity_at = Some(now);
         let summary = current.summary();
@@ -1010,27 +902,11 @@ impl Worker {
             None => json!({}),
         };
         if policy.activity_enabled {
-            let event = activity_event(
-                EventKind::Activity,
-                &current,
-                &summary,
-                details.clone(),
-                None,
-                None,
-            );
+            let event = activity_event(EventKind::Activity, &current, &summary, details.clone(), None, None);
             self.record(event);
         }
-        if policy.communication_tracking_enabled
-            && activity::is_communication_app(&current.app_name)
-        {
-            let event = activity_event(
-                EventKind::Communication,
-                &current,
-                &summary,
-                json!({}),
-                None,
-                None,
-            );
+        if policy.communication_tracking_enabled && activity::is_communication_app(&current.app_name) {
+            let event = activity_event(EventKind::Communication, &current, &summary, json!({}), None, None);
             self.record(event);
         }
         if policy.internet_tracking_enabled && browser {
@@ -1038,14 +914,7 @@ impl Worker {
                 Some((url, domain)) => (Some(url), domain),
                 None => (None, None),
             };
-            let event = activity_event(
-                EventKind::Network,
-                &current,
-                &summary,
-                json!({ "browser": true }),
-                url,
-                domain,
-            );
+            let event = activity_event(EventKind::Network, &current, &summary, json!({ "browser": true }), url, domain);
             self.record(event);
         }
     }
@@ -1085,30 +954,17 @@ impl Worker {
         }
         let (registered, sources) = {
             let state = lock_state(&self.state);
-            (
-                state.registration.is_registered(),
-                state.browser_history_sources.clone(),
-            )
+            (state.registration.is_registered(), state.browser_history_sources.clone())
         };
         if !registered {
             self.next_browser_history = Instant::now() + Duration::from_secs(5);
             return;
         }
         let databases = sources.unwrap_or_else(browser_history::discover_browser_databases);
-        let scan = self.browser_history.scan(
-            &databases,
-            BROWSER_HISTORY_BATCH_PER_DATABASE,
-            BROWSER_HISTORY_GLOBAL_BATCH,
-        );
+        let scan = self.browser_history.scan(&databases, BROWSER_HISTORY_BATCH_PER_DATABASE, BROWSER_HISTORY_GLOBAL_BATCH);
         match scan {
             Ok(scan) => {
-                let BrowserHistoryScan {
-                    events,
-                    has_more,
-                    permission_status,
-                    permission_denied,
-                    errors,
-                } = scan;
+                let BrowserHistoryScan { events, has_more, permission_status, permission_denied, errors } = scan;
                 {
                     let mut state = lock_state(&self.state);
                     state.permissions.browser_history = permission_status;
@@ -1118,12 +974,7 @@ impl Worker {
                     self.next_upload = Instant::now();
                 }
                 for denied in permission_denied {
-                    if should_emit_history_warning(
-                        &mut self.browser_history_warning_at,
-                        &denied.path,
-                        now,
-                        BROWSER_HISTORY_WARNING_INTERVAL,
-                    ) {
+                    if should_emit_history_warning(&mut self.browser_history_warning_at, &denied.path, now, BROWSER_HISTORY_WARNING_INTERVAL) {
                         let event = denied.warning_event(now_rfc3339());
                         self.record(event);
                     }
@@ -1131,12 +982,7 @@ impl Worker {
                 if errors.is_empty() {
                     if self.browser_history_error_at.take().is_some() {
                         let mut state = lock_state(&self.state);
-                        if state.last_error_source == Some(ErrorSource::Collector)
-                            && state
-                                .last_error
-                                .as_deref()
-                                .is_some_and(|message| message.starts_with("browser history:"))
-                        {
+                        if state.last_error_source == Some(ErrorSource::Collector) && state.last_error.as_deref().is_some_and(|message| message.starts_with("browser history:")) {
                             state.clear_error(ErrorSource::Collector);
                         }
                     }
@@ -1145,17 +991,9 @@ impl Worker {
                 }
                 if let Err(error) = self.browser_history.persist_cursors() {
                     let mut state = lock_state(&self.state);
-                    state.set_error(
-                        ErrorSource::Storage,
-                        format!("persist browser history cursor: {error}"),
-                    );
+                    state.set_error(ErrorSource::Storage, format!("persist browser history cursor: {error}"));
                 }
-                self.next_browser_history = Instant::now()
-                    + if has_more {
-                        BROWSER_HISTORY_CATCHUP_INTERVAL
-                    } else {
-                        BROWSER_HISTORY_INTERVAL
-                    };
+                self.next_browser_history = Instant::now() + if has_more { BROWSER_HISTORY_CATCHUP_INTERVAL } else { BROWSER_HISTORY_INTERVAL };
             }
             Err(error) => {
                 self.record_browser_history_error(error.to_string(), now);
@@ -1165,16 +1003,10 @@ impl Worker {
     }
 
     fn record_browser_history_error(&mut self, message: String, now: Instant) {
-        let should_record = self
-            .browser_history_error_at
-            .map(|at| now.saturating_duration_since(at) >= COLLECTOR_ERROR_THROTTLE)
-            .unwrap_or(true);
+        let should_record = self.browser_history_error_at.map(|at| now.saturating_duration_since(at) >= COLLECTOR_ERROR_THROTTLE).unwrap_or(true);
         if should_record {
             let mut state = lock_state(&self.state);
-            state.set_error(
-                ErrorSource::Collector,
-                format!("browser history: {message}"),
-            );
+            state.set_error(ErrorSource::Collector, format!("browser history: {message}"));
             self.browser_history_error_at = Some(now);
         }
     }
@@ -1185,10 +1017,7 @@ impl Worker {
         }
         let (registered, enabled) = {
             let state = lock_state(&self.state);
-            (
-                state.registration.is_registered(),
-                state.system_connections_enabled,
-            )
+            (state.registration.is_registered(), state.system_connections_enabled)
         };
         if !enabled {
             self.next_connections = Instant::now() + CONNECTION_POLL_INTERVAL;
@@ -1202,35 +1031,21 @@ impl Worker {
             Ok(current) => {
                 let new_connections = self.connections.update(current);
                 if !new_connections.is_empty() {
-                    let events: Vec<EndpointEvent> = new_connections
-                        .iter()
-                        .map(connections::connection_event)
-                        .collect();
+                    let events: Vec<EndpointEvent> = new_connections.iter().map(connections::connection_event).collect();
                     record_events(&self.state, &self.spool, events);
                     self.next_upload = Instant::now();
                 }
                 self.connection_error_at = None;
                 let mut state = lock_state(&self.state);
-                if state.last_error_source == Some(ErrorSource::Collector)
-                    && state
-                        .last_error
-                        .as_deref()
-                        .is_some_and(|message| message.starts_with("network connections:"))
-                {
+                if state.last_error_source == Some(ErrorSource::Collector) && state.last_error.as_deref().is_some_and(|message| message.starts_with("network connections:")) {
                     state.clear_error(ErrorSource::Collector);
                 }
             }
             Err(error) => {
-                let should_record = self
-                    .connection_error_at
-                    .map(|at| now.saturating_duration_since(at) >= COLLECTOR_ERROR_THROTTLE)
-                    .unwrap_or(true);
+                let should_record = self.connection_error_at.map(|at| now.saturating_duration_since(at) >= COLLECTOR_ERROR_THROTTLE).unwrap_or(true);
                 if should_record {
                     let mut state = lock_state(&self.state);
-                    state.set_error(
-                        ErrorSource::Collector,
-                        format!("network connections: {error}"),
-                    );
+                    state.set_error(ErrorSource::Collector, format!("network connections: {error}"));
                     self.connection_error_at = Some(now);
                 }
             }
@@ -1241,11 +1056,7 @@ impl Worker {
     fn tick_recording(&mut self, now: Instant, policy: &EndpointPolicy) {
         let recording_id = {
             let state = lock_state(&self.state);
-            if state.recording {
-                state.recording_id.clone()
-            } else {
-                None
-            }
+            if state.recording { state.recording_id.clone() } else { None }
         };
         let Some(recording_id) = recording_id else {
             self.was_recording = false;
@@ -1266,9 +1077,7 @@ impl Worker {
         let capture = Arc::clone(&self.capture);
         match std::panic::catch_unwind(AssertUnwindSafe(|| capture())) {
             Ok(result) => result,
-            Err(_) => Err(EndpointError::Capture(
-                "screen capture panicked".to_string(),
-            )),
+            Err(_) => Err(EndpointError::Capture("screen capture panicked".to_string())),
         }
     }
 
@@ -1319,10 +1128,7 @@ impl Worker {
     fn record_capture_error(&mut self, error: &EndpointError, context: &str) {
         let detail = error.to_string();
         let permission_issue = is_permission_error(&detail) || cfg!(target_os = "macos");
-        let should_record = self
-            .capture_error_at
-            .map(|at| at.elapsed() >= Duration::from_secs(30))
-            .unwrap_or(true);
+        let should_record = self.capture_error_at.map(|at| at.elapsed() >= Duration::from_secs(30)).unwrap_or(true);
         let message = format!("{context}: {detail}");
         {
             let mut state = lock_state(&self.state);
@@ -1375,10 +1181,7 @@ impl Worker {
     }
 
     fn record_clipboard_error(&mut self, message: String) {
-        let should_record = self
-            .clipboard_error_at
-            .map(|at| at.elapsed() >= Duration::from_secs(60))
-            .unwrap_or(true);
+        let should_record = self.clipboard_error_at.map(|at| at.elapsed() >= Duration::from_secs(60)).unwrap_or(true);
         if should_record {
             let mut state = lock_state(&self.state);
             state.set_error(ErrorSource::Collector, message);
@@ -1442,10 +1245,7 @@ impl Worker {
         self.clipboard_last_hash = Some(content_hash);
         if let Some(error) = block_error {
             let mut state = lock_state(&self.state);
-            state.set_error(
-                ErrorSource::Collector,
-                format!("clipboard block failed: {error}"),
-            );
+            state.set_error(ErrorSource::Collector, format!("clipboard block failed: {error}"));
         }
     }
 
@@ -1465,10 +1265,7 @@ impl Worker {
                     self.record_watcher_error(format!("file watcher unavailable: {error}"), now);
                 }
             }
-        } else if !self.file_watch.requested_roots().is_empty()
-            && !self.file_watch.is_active()
-            && now >= self.file_watch_retry
-        {
+        } else if !self.file_watch.requested_roots().is_empty() && !self.file_watch.is_active() && now >= self.file_watch_retry {
             let requested = self.file_watch.requested_roots().to_vec();
             match self.file_watch.ensure(&requested) {
                 Ok(()) => {
@@ -1487,25 +1284,16 @@ impl Worker {
                     let Some(change) = watchers::classify_change(&event.kind) else {
                         continue;
                     };
-                    let paths: Vec<PathBuf> = watchers::event_paths(&event, change)
-                        .into_iter()
-                        .map(PathBuf::from)
-                        .collect();
+                    let paths: Vec<PathBuf> = watchers::event_paths(&event, change).into_iter().map(PathBuf::from).collect();
                     for path in paths {
-                        let Some(extension) = watchers::sensitive_extension_for_path(
-                            &path,
-                            &policy.sensitive_extensions,
-                        ) else {
+                        let Some(extension) = watchers::sensitive_extension_for_path(&path, &policy.sensitive_extensions) else {
                             continue;
                         };
                         if !self.debouncer.should_emit(&path, now) {
                             continue;
                         }
                         let path_string = truncate_text(&path.to_string_lossy(), 2048);
-                        let file_name = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path_string.clone());
+                        let file_name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path_string.clone());
                         let event = EndpointEvent {
                             event_id: Uuid::new_v4().to_string(),
                             kind: EventKind::File,
@@ -1518,10 +1306,7 @@ impl Worker {
                             process_name: None,
                             file_path: Some(path_string),
                             severity: Some(Severity::Warning),
-                            summary: truncate_text(
-                                &format!("敏感文件变动：{}", truncate_text(&file_name, 200)),
-                                512,
-                            ),
+                            summary: truncate_text(&format!("敏感文件变动：{}", truncate_text(&file_name, 200)), 512),
                             details: json!({
                                 "extension": extension,
                                 "change": change,
@@ -1553,16 +1338,10 @@ impl Worker {
                     }
                     Err(error) => {
                         self.removable_watch_retry = now + Duration::from_secs(30);
-                        self.record_watcher_error(
-                            format!("removable storage watcher unavailable: {error}"),
-                            now,
-                        );
+                        self.record_watcher_error(format!("removable storage watcher unavailable: {error}"), now);
                     }
                 }
-            } else if !self.removable_roots_desired.is_empty()
-                && !self.removable_watch.is_active()
-                && now >= self.removable_watch_retry
-            {
+            } else if !self.removable_roots_desired.is_empty() && !self.removable_watch.is_active() && now >= self.removable_watch_retry {
                 let desired = self.removable_roots_desired.clone();
                 match self.removable_watch.ensure(&desired) {
                     Ok(()) => {
@@ -1571,10 +1350,7 @@ impl Worker {
                     }
                     Err(error) => {
                         self.removable_watch_retry = now + Duration::from_secs(30);
-                        self.record_watcher_error(
-                            format!("removable storage watcher unavailable: {error}"),
-                            now,
-                        );
+                        self.record_watcher_error(format!("removable storage watcher unavailable: {error}"), now);
                     }
                 }
             }
@@ -1588,25 +1364,16 @@ impl Worker {
                     if !matches!(change, "create" | "modify" | "rename") {
                         continue;
                     }
-                    let paths: Vec<PathBuf> = watchers::event_paths(&event, change)
-                        .into_iter()
-                        .map(PathBuf::from)
-                        .collect();
+                    let paths: Vec<PathBuf> = watchers::event_paths(&event, change).into_iter().map(PathBuf::from).collect();
                     for path in paths {
-                        let Some(extension) = watchers::sensitive_extension_for_path(
-                            &path,
-                            &policy.sensitive_extensions,
-                        ) else {
+                        let Some(extension) = watchers::sensitive_extension_for_path(&path, &policy.sensitive_extensions) else {
                             continue;
                         };
                         if !self.debouncer.should_emit(&path, now) {
                             continue;
                         }
                         let path_string = truncate_text(&path.to_string_lossy(), 2048);
-                        let file_name = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path_string.clone());
+                        let file_name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path_string.clone());
                         let event = EndpointEvent {
                             event_id: Uuid::new_v4().to_string(),
                             kind: EventKind::Dlp,
@@ -1619,13 +1386,7 @@ impl Worker {
                             process_name: None,
                             file_path: Some(path_string.clone()),
                             severity: Some(Severity::Critical),
-                            summary: truncate_text(
-                                &format!(
-                                    "检测到敏感文件写入可移动存储：{}",
-                                    truncate_text(&file_name, 200)
-                                ),
-                                512,
-                            ),
+                            summary: truncate_text(&format!("检测到敏感文件写入可移动存储：{}", truncate_text(&file_name, 200)), 512),
                             details: json!({
                                 "rule": "removable_storage",
                                 "path": path_string,
@@ -1636,20 +1397,14 @@ impl Worker {
                     }
                 }
                 Err(error) => {
-                    self.record_watcher_error(
-                        format!("removable storage watcher error: {error}"),
-                        now,
-                    );
+                    self.record_watcher_error(format!("removable storage watcher error: {error}"), now);
                 }
             }
         }
     }
 
     fn record_watcher_error(&mut self, message: String, now: Instant) {
-        let should_record = self
-            .watcher_error_at
-            .map(|at| now.saturating_duration_since(at) >= Duration::from_secs(30))
-            .unwrap_or(true);
+        let should_record = self.watcher_error_at.map(|at| now.saturating_duration_since(at) >= Duration::from_secs(30)).unwrap_or(true);
         if should_record {
             let mut state = lock_state(&self.state);
             state.set_error(ErrorSource::Watcher, message);
@@ -1662,19 +1417,8 @@ impl Worker {
         self.next_upload = Instant::now();
     }
 
-    fn record_blocked_browser_domain(
-        &mut self,
-        current: &activity::ForegroundActivity,
-        url: &str,
-        block: &domain::DomainBlock,
-        now: Instant,
-    ) {
-        if !should_emit_browser_block(
-            &mut self.browser_block_emitted,
-            &current.app_name,
-            &block.host,
-            now,
-        ) {
+    fn record_blocked_browser_domain(&mut self, current: &activity::ForegroundActivity, url: &str, block: &domain::DomainBlock, now: Instant) {
+        if !should_emit_browser_block(&mut self.browser_block_emitted, &current.app_name, &block.host, now) {
             return;
         }
         let event = blocked_browser_event(current, url, block);
@@ -1685,26 +1429,12 @@ impl Worker {
         let command_id = command.id;
         match command.command_type.as_str() {
             "message" => {
-                let text = command
-                    .payload
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(|value| truncate_text(value, 1000));
+                let text = command.payload.get("text").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(|value| truncate_text(value, 1000));
                 let Some(text) = text else {
-                    self.report_command_result(
-                        &command_id,
-                        false,
-                        json!({ "error": "message text is missing" }),
-                    );
+                    self.report_command_result(&command_id, false, json!({ "error": "message text is missing" }));
                     return;
                 };
-                let message = RemoteMessage {
-                    id: command_id.clone(),
-                    text: text.clone(),
-                    received_at: now_rfc3339(),
-                };
+                let message = RemoteMessage { id: command_id.clone(), text: text.clone(), received_at: now_rfc3339() };
                 let registration = {
                     let mut state = lock_state(&self.state);
                     state.registration.last_remote_message = Some(message);
@@ -1743,11 +1473,7 @@ impl Worker {
                 self.policy_recording_suppressed = false;
                 self.was_recording = false;
                 self.next_recording = Instant::now();
-                self.report_command_result(
-                    &command_id,
-                    true,
-                    json!({ "recordingId": recording_id }),
-                );
+                self.report_command_result(&command_id, true, json!({ "recordingId": recording_id }));
             }
             "stop_recording" => {
                 {
@@ -1761,11 +1487,7 @@ impl Worker {
                 self.report_command_result(&command_id, true, json!({}));
             }
             _ => {
-                self.report_command_result(
-                    &command_id,
-                    false,
-                    json!({ "error": "unsupported command" }),
-                );
+                self.report_command_result(&command_id, false, json!({ "error": "unsupported command" }));
             }
         }
     }
@@ -1773,23 +1495,12 @@ impl Worker {
     fn report_command_result(&mut self, command_id: &str, succeeded: bool, result: Value) {
         let token = {
             let state = lock_state(&self.state);
-            if state.registration.is_registered() {
-                Some(state.registration.device_token.clone())
-            } else {
-                None
-            }
+            if state.registration.is_registered() { Some(state.registration.device_token.clone()) } else { None }
         };
         let Some(token) = token else {
             return;
         };
-        let request = CommandResultRequest {
-            status: if succeeded {
-                "succeeded".to_string()
-            } else {
-                "failed".to_string()
-            },
-            result,
-        };
+        let request = CommandResultRequest { status: if succeeded { "succeeded".to_string() } else { "failed".to_string() }, result };
         let outcome = match &self.api {
             Some(api) => api.send_command_result(&token, command_id, &request),
             None => return,
@@ -1807,14 +1518,7 @@ impl Worker {
     }
 }
 
-fn activity_event(
-    kind: EventKind,
-    current: &activity::ForegroundActivity,
-    summary: &str,
-    details: Value,
-    url: Option<String>,
-    domain: Option<String>,
-) -> EndpointEvent {
+fn activity_event(kind: EventKind, current: &activity::ForegroundActivity, summary: &str, details: Value, url: Option<String>, domain: Option<String>) -> EndpointEvent {
     EndpointEvent {
         event_id: Uuid::new_v4().to_string(),
         kind,
@@ -1878,14 +1582,7 @@ fn macos_browser_script(app: &str) -> Option<&'static str> {
 fn run_osascript(script: &str) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
-    let mut child = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut child = Command::new("osascript").arg("-e").arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let deadline = Instant::now() + BROWSER_PROBE_TIMEOUT;
     loop {
         match child.try_wait() {
@@ -1916,12 +1613,7 @@ fn run_osascript(script: &str) -> Option<String> {
     }
 }
 
-fn should_emit_history_warning(
-    emitted: &mut HashMap<PathBuf, Instant>,
-    path: &std::path::Path,
-    now: Instant,
-    interval: Duration,
-) -> bool {
+fn should_emit_history_warning(emitted: &mut HashMap<PathBuf, Instant>, path: &std::path::Path, now: Instant, interval: Duration) -> bool {
     emitted.retain(|_, at| now.saturating_duration_since(*at) < interval);
     if emitted.contains_key(path) {
         return false;
@@ -1930,12 +1622,7 @@ fn should_emit_history_warning(
     true
 }
 
-fn should_emit_browser_block(
-    emitted: &mut HashMap<(String, String), Instant>,
-    app: &str,
-    host: &str,
-    now: Instant,
-) -> bool {
+fn should_emit_browser_block(emitted: &mut HashMap<(String, String), Instant>, app: &str, host: &str, now: Instant) -> bool {
     emitted.retain(|_, at| now.saturating_duration_since(*at) < BROWSER_BLOCK_THROTTLE);
     match emitted.entry((app.to_string(), host.to_string())) {
         std::collections::hash_map::Entry::Occupied(_) => false,
@@ -1946,11 +1633,7 @@ fn should_emit_browser_block(
     }
 }
 
-fn blocked_browser_event(
-    current: &activity::ForegroundActivity,
-    url: &str,
-    block: &domain::DomainBlock,
-) -> EndpointEvent {
+fn blocked_browser_event(current: &activity::ForegroundActivity, url: &str, block: &domain::DomainBlock) -> EndpointEvent {
     let url = truncate_text(url.trim(), 1024);
     let summary = truncate_text(&format!("浏览器访问命中域名阻断策略：{}", block.host), 512);
     let details = json!({
@@ -1989,16 +1672,7 @@ fn local_ip() -> Option<String> {
 
 fn is_permission_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
-    [
-        "permission",
-        "denied",
-        "not authorized",
-        "screen recording",
-        "not allowed",
-        "no access",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
+    ["permission", "denied", "not authorized", "screen recording", "not allowed", "no access"].iter().any(|needle| lower.contains(needle))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -2018,12 +1692,10 @@ mod tests {
 
     #[test]
     fn extracts_http_urls_from_browser_probe_output() {
-        let (url, domain) =
-            parse_browser_url_output("https://example.com/path?q=1\n").expect("http url");
+        let (url, domain) = parse_browser_url_output("https://example.com/path?q=1\n").expect("http url");
         assert_eq!(url, "https://example.com/path?q=1");
         assert_eq!(domain.as_deref(), Some("example.com"));
-        let (url, domain) =
-            parse_browser_url_output("http://LOCALHOST:8080/home").expect("localhost url");
+        let (url, domain) = parse_browser_url_output("http://LOCALHOST:8080/home").expect("localhost url");
         assert_eq!(url, "http://localhost:8080/home");
         assert_eq!(domain.as_deref(), Some("localhost"));
         assert!(parse_browser_url_output("").is_none());
@@ -2034,14 +1706,9 @@ mod tests {
 
     #[test]
     fn maps_supported_browser_apps_to_apple_script() {
-        for (app, expected) in [
-            ("Safari", "Safari"),
-            ("Google Chrome", "Google Chrome"),
-            ("Chromium", "Chromium"),
-            ("Brave Browser", "Brave Browser"),
-            ("Microsoft Edge", "Microsoft Edge"),
-            ("Arc", "Arc"),
-        ] {
+        for (app, expected) in
+            [("Safari", "Safari"), ("Google Chrome", "Google Chrome"), ("Chromium", "Chromium"), ("Brave Browser", "Brave Browser"), ("Microsoft Edge", "Microsoft Edge"), ("Arc", "Arc")]
+        {
             let script = macos_browser_script(app).expect(app);
             assert!(script.contains(expected), "{app}: {script}");
         }
@@ -2051,12 +1718,7 @@ mod tests {
 
     #[test]
     fn browser_block_event_reports_blocked_domain_with_warning_details() {
-        let policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            blocked_domains: vec!["bank.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
+        let policy = EndpointPolicy { domain_policy_enabled: true, blocked_domains: vec!["bank.example".to_string()], ..EndpointPolicy::default() }.normalize();
         let block = domain::evaluate_domain_access(&policy, "Login.Bank.Example.").unwrap_err();
         assert_eq!(block.reason, "blocked");
         let current = activity::ForegroundActivity {
@@ -2069,20 +1731,11 @@ mod tests {
         assert_eq!(event.kind, EventKind::Network);
         assert_eq!(event.severity, Some(Severity::Warning));
         assert_eq!(event.app_name.as_deref(), Some("Google Chrome"));
-        assert_eq!(
-            event.window_title.as_deref(),
-            Some("https://login.bank.example/signin - Google Chrome")
-        );
-        assert_eq!(
-            event.url.as_deref(),
-            Some("https://login.bank.example/signin")
-        );
+        assert_eq!(event.window_title.as_deref(), Some("https://login.bank.example/signin - Google Chrome"));
+        assert_eq!(event.url.as_deref(), Some("https://login.bank.example/signin"));
         assert_eq!(event.domain.as_deref(), Some("login.bank.example"));
         assert_eq!(event.pid, Some(99));
-        assert_eq!(
-            event.summary,
-            "浏览器访问命中域名阻断策略：login.bank.example"
-        );
+        assert_eq!(event.summary, "浏览器访问命中域名阻断策略：login.bank.example");
         assert_eq!(event.details["action"], "blocked_domain_detected");
         assert_eq!(event.details["source"], "browser");
         assert_eq!(event.details["host"], "login.bank.example");
@@ -2090,28 +1743,15 @@ mod tests {
         assert_eq!(event.details["reason"], "blocked");
         assert_eq!(event.details["url"], "https://login.bank.example/signin");
         assert_eq!(event.details["app"], "Google Chrome");
-        assert_eq!(
-            event.details["windowTitle"],
-            "https://login.bank.example/signin - Google Chrome"
-        );
+        assert_eq!(event.details["windowTitle"], "https://login.bank.example/signin - Google Chrome");
     }
 
     #[test]
     fn browser_block_event_reports_not_allowed_domain_with_null_rule() {
-        let policy = EndpointPolicy {
-            domain_policy_enabled: true,
-            allowed_domains: vec!["allowed.example".to_string()],
-            ..EndpointPolicy::default()
-        }
-        .normalize();
+        let policy = EndpointPolicy { domain_policy_enabled: true, allowed_domains: vec!["allowed.example".to_string()], ..EndpointPolicy::default() }.normalize();
         let block = domain::evaluate_domain_access(&policy, "other.example").unwrap_err();
         assert_eq!(block.reason, "not_allowed");
-        let current = activity::ForegroundActivity {
-            app_name: "Safari".to_string(),
-            window_title: "https://other.example/".to_string(),
-            pid: None,
-            process_name: None,
-        };
+        let current = activity::ForegroundActivity { app_name: "Safari".to_string(), window_title: "https://other.example/".to_string(), pid: None, process_name: None };
         let event = blocked_browser_event(&current, "https://other.example/", &block);
         assert_eq!(event.summary, "浏览器访问命中域名阻断策略：other.example");
         assert_eq!(event.details["rule"], Value::Null);
@@ -2125,71 +1765,21 @@ mod tests {
         let first_path = PathBuf::from("/tmp/history-a");
         let second_path = PathBuf::from("/tmp/history-b");
         let interval = Duration::from_secs(6 * 60 * 60);
-        assert!(should_emit_history_warning(
-            &mut emitted,
-            &first_path,
-            now,
-            interval
-        ));
-        assert!(!should_emit_history_warning(
-            &mut emitted,
-            &first_path,
-            now + Duration::from_secs(6 * 60 * 60 - 1),
-            interval
-        ));
-        assert!(should_emit_history_warning(
-            &mut emitted,
-            &second_path,
-            now + Duration::from_secs(10),
-            interval
-        ));
-        assert!(should_emit_history_warning(
-            &mut emitted,
-            &first_path,
-            now + Duration::from_secs(6 * 60 * 60),
-            interval
-        ));
+        assert!(should_emit_history_warning(&mut emitted, &first_path, now, interval));
+        assert!(!should_emit_history_warning(&mut emitted, &first_path, now + Duration::from_secs(6 * 60 * 60 - 1), interval));
+        assert!(should_emit_history_warning(&mut emitted, &second_path, now + Duration::from_secs(10), interval));
+        assert!(should_emit_history_warning(&mut emitted, &first_path, now + Duration::from_secs(6 * 60 * 60), interval));
     }
 
     #[test]
     fn browser_block_throttle_limits_same_app_and_host_for_30_seconds() {
         let mut emitted = HashMap::new();
         let now = Instant::now();
-        assert!(should_emit_browser_block(
-            &mut emitted,
-            "Chrome",
-            "blocked.example",
-            now
-        ));
-        assert!(!should_emit_browser_block(
-            &mut emitted,
-            "Chrome",
-            "blocked.example",
-            now + Duration::from_secs(29)
-        ));
-        assert!(should_emit_browser_block(
-            &mut emitted,
-            "Safari",
-            "blocked.example",
-            now + Duration::from_secs(10)
-        ));
-        assert!(!should_emit_browser_block(
-            &mut emitted,
-            "Chrome",
-            "blocked.example",
-            now + Duration::from_secs(29)
-        ));
-        assert!(should_emit_browser_block(
-            &mut emitted,
-            "Chrome",
-            "blocked.example",
-            now + Duration::from_secs(30)
-        ));
-        assert!(should_emit_browser_block(
-            &mut emitted,
-            "Chrome",
-            "other.example",
-            now + Duration::from_secs(30)
-        ));
+        assert!(should_emit_browser_block(&mut emitted, "Chrome", "blocked.example", now));
+        assert!(!should_emit_browser_block(&mut emitted, "Chrome", "blocked.example", now + Duration::from_secs(29)));
+        assert!(should_emit_browser_block(&mut emitted, "Safari", "blocked.example", now + Duration::from_secs(10)));
+        assert!(!should_emit_browser_block(&mut emitted, "Chrome", "blocked.example", now + Duration::from_secs(29)));
+        assert!(should_emit_browser_block(&mut emitted, "Chrome", "blocked.example", now + Duration::from_secs(30)));
+        assert!(should_emit_browser_block(&mut emitted, "Chrome", "other.example", now + Duration::from_secs(30)));
     }
 }

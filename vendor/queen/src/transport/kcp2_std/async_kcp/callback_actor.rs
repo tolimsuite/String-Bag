@@ -14,15 +14,12 @@ pub(super) async fn run_callback_actor<Output: KcpOutput + Send + 'static>(
     mut shutdown_rx: watch::Receiver<bool>,
     output: Arc<std::sync::Mutex<Option<Output>>>,
 ) {
-    let collected: Arc<std::sync::Mutex<Vec<Vec<u8>>>> =
-        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let collected: Arc<std::sync::Mutex<Vec<Vec<u8>>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
 
     let mut kcp = {
         let c = collected.clone();
         let output_fn = Box::new(move |data: &[u8]| {
-            c.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(data.to_vec());
+            c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(data.to_vec());
         }) as Box<dyn Fn(&[u8]) + Send + Sync>;
         let mut kcp = Kcp::new(conv, output_fn);
         kcp.update(0);
@@ -149,28 +146,16 @@ fn handle_callback_cmd_deferred(
             } else if kcp.is_dead() {
                 let _ = ack.send(Err(KcpError::DeadLink));
             } else {
-                pending_wait_acks.push(PendingWaitAck {
-                    handle,
-                    deadline: None,
-                    ack,
-                });
+                pending_wait_acks.push(PendingWaitAck { handle, deadline: None, ack });
             }
         }
-        KcpCmd::WaitAckTimeout {
-            handle,
-            timeout,
-            ack,
-        } => {
+        KcpCmd::WaitAckTimeout { handle, timeout, ack } => {
             if kcp.is_send_acked(handle) {
                 let _ = ack.send(Ok(()));
             } else if kcp.is_dead() {
                 let _ = ack.send(Err(KcpError::DeadLink));
             } else {
-                pending_wait_acks.push(PendingWaitAck {
-                    handle,
-                    deadline: Some(tokio::time::Instant::now() + timeout),
-                    ack,
-                });
+                pending_wait_acks.push(PendingWaitAck { handle, deadline: Some(tokio::time::Instant::now() + timeout), ack });
             }
         }
         KcpCmd::WaitAllSent { ack } => {
@@ -213,10 +198,7 @@ fn callback_post_batch<Output: KcpOutput + Send + 'static>(
     check_wait_all_inner(kcp, pending_wait_all);
 }
 
-fn try_recv_inner_fn(
-    kcp: &mut Kcp<impl KcpOutput>,
-    recv_tmp: &mut BytesMut,
-) -> Option<Result<BytesMut>> {
+fn try_recv_inner_fn(kcp: &mut Kcp<impl KcpOutput>, recv_tmp: &mut BytesMut) -> Option<Result<BytesMut>> {
     match kcp.peek_size() {
         Ok(size) => {
             recv_tmp.clear();
@@ -231,11 +213,7 @@ fn try_recv_inner_fn(
     }
 }
 
-fn try_wake_recv_inner(
-    kcp: &mut Kcp<impl KcpOutput>,
-    recv_tmp: &mut BytesMut,
-    pending_recv: &mut Option<oneshot::Sender<Result<BytesMut>>>,
-) {
+fn try_wake_recv_inner(kcp: &mut Kcp<impl KcpOutput>, recv_tmp: &mut BytesMut, pending_recv: &mut Option<oneshot::Sender<Result<BytesMut>>>) {
     if let Some(ack) = pending_recv.take() {
         if ack.is_closed() {
             return;
@@ -278,19 +256,9 @@ fn check_wait_all_inner(kcp: &Kcp<impl KcpOutput>, pending: &mut Vec<oneshot::Se
     }
 }
 
-fn drain_callback_output<Output: KcpOutput + Send + 'static>(
-    collected: &Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
-    output: &Arc<std::sync::Mutex<Option<Output>>>,
-) {
-    let packets: Vec<Vec<u8>> = collected
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .drain(..)
-        .collect();
-    if let Some(ref callback) = *output
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-    {
+fn drain_callback_output<Output: KcpOutput + Send + 'static>(collected: &Arc<std::sync::Mutex<Vec<Vec<u8>>>>, output: &Arc<std::sync::Mutex<Option<Output>>>) {
+    let packets: Vec<Vec<u8>> = collected.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..).collect();
+    if let Some(ref callback) = *output.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         for pkt in &packets {
             callback(pkt);
         }

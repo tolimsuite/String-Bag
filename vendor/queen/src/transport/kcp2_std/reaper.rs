@@ -20,11 +20,7 @@ pub(crate) struct ConnectionReaper {
 
 impl ConnectionReaper {
     pub fn new(timeout: Duration) -> Self {
-        Self {
-            expiries: Mutex::new(BinaryHeap::with_capacity(HEAP_MIN_CAPACITY)),
-            removed: Mutex::new(Vec::new()),
-            timeout_ms: timeout.as_millis() as u32,
-        }
+        Self { expiries: Mutex::new(BinaryHeap::with_capacity(HEAP_MIN_CAPACITY)), removed: Mutex::new(Vec::new()), timeout_ms: timeout.as_millis() as u32 }
     }
 
     pub fn touch(&self, conv: u32) {
@@ -65,11 +61,7 @@ impl ConnectionReaper {
         drop(removed_set);
     }
 
-    pub fn run_with_cleanup<F: Fn(u32)>(
-        &self,
-        connections: &DashMap<u32, Arc<KcpConnection>>,
-        cleanup: F,
-    ) -> usize {
+    pub fn run_with_cleanup<F: Fn(u32)>(&self, connections: &DashMap<u32, Arc<KcpConnection>>, cleanup: F) -> usize {
         let now_ms = crate::kcp::current();
         let mut removed = 0;
         let mut heap = self.expiries.lock();
@@ -201,10 +193,7 @@ mod tests {
         .expect("reaper should have cleaned expired connection within 2s");
 
         assert_eq!(removed, 1, "expired connection should be removed");
-        assert!(
-            !connections.contains_key(&42),
-            "connection should be removed from DashMap"
-        );
+        assert!(!connections.contains_key(&42), "connection should be removed from DashMap");
     }
 
     #[tokio::test]
@@ -243,10 +232,6 @@ mod tests {
         .await
         .expect("cleanup callback should have been called within 2s");
 
-        assert_eq!(
-            counter.load(Ordering::SeqCst),
-            1,
-            "cleanup callback should be called once"
-        );
+        assert_eq!(counter.load(Ordering::SeqCst), 1, "cleanup callback should be called once");
     }
 }

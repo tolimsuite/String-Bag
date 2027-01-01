@@ -45,11 +45,7 @@ pub struct PoolKey {
 
 impl PoolKey {
     pub fn new(scheme: Scheme, host: &str, port: u16) -> Self {
-        Self {
-            scheme,
-            host: host.to_ascii_lowercase(),
-            port,
-        }
+        Self { scheme, host: host.to_ascii_lowercase(), port }
     }
 }
 
@@ -123,18 +119,10 @@ struct PoolInner {
 
 impl PoolInner {
     fn is_expired(&self, entry: &IdleEntry, now: Instant) -> bool {
-        now.saturating_duration_since(entry.last_used) >= self.config.idle_timeout
-            || self
-                .config
-                .max_lifetime
-                .is_some_and(|max| now.saturating_duration_since(entry.created_at) >= max)
+        now.saturating_duration_since(entry.last_used) >= self.config.idle_timeout || self.config.max_lifetime.is_some_and(|max| now.saturating_duration_since(entry.created_at) >= max)
     }
 
-    fn evict_expired_locked(
-        &self,
-        map: &mut HashMap<PoolKey, VecDeque<IdleEntry>>,
-        now: Instant,
-    ) -> usize {
+    fn evict_expired_locked(&self, map: &mut HashMap<PoolKey, VecDeque<IdleEntry>>, now: Instant) -> usize {
         let mut removed = 0usize;
         for queue in map.values_mut() {
             let before = queue.len();
@@ -173,8 +161,7 @@ impl PoolInner {
             }
         }
         if expired_now > 0 {
-            self.expired
-                .fetch_add(expired_now as u64, Ordering::Relaxed);
+            self.expired.fetch_add(expired_now as u64, Ordering::Relaxed);
         }
         found
     }
@@ -199,37 +186,20 @@ impl PoolInner {
             queue.pop_front();
             self.evicted.fetch_add(1, Ordering::Relaxed);
         }
-        queue.push_back(IdleEntry {
-            conn,
-            created_at,
-            last_used: now,
-        });
+        queue.push_back(IdleEntry { conn, created_at, last_used: now });
     }
 }
 
-fn create_connection(
-    inner: &PoolInner,
-    scheme: Scheme,
-    host: &str,
-    port: u16,
-) -> Result<Connection> {
+fn create_connection(inner: &PoolInner, scheme: Scheme, host: &str, port: u16) -> Result<Connection> {
     let addrs = inner.resolver.resolve(host, port)?;
-    let eyeglass = HappyEyeballsConfig {
-        connect_timeout: inner.config.connect_timeout,
-        attempt_delay: inner.config.happy_eyeballs_delay,
-        prefer_ipv6: true,
-        socket_options: inner.config.connect.clone(),
-    };
+    let eyeglass =
+        HappyEyeballsConfig { connect_timeout: inner.config.connect_timeout, attempt_delay: inner.config.happy_eyeballs_delay, prefer_ipv6: true, socket_options: inner.config.connect.clone() };
     let (tcp, _peer) = happy_eyeballs_connect(&addrs, &eyeglass)?;
     inner.created.fetch_add(1, Ordering::Relaxed);
     match scheme {
         Scheme::Http => Ok(Connection::new(Stream::Plain(tcp))),
         Scheme::Https => {
-            let tls_config = inner
-                .config
-                .tls
-                .clone()
-                .ok_or_else(|| Error::Tls("未配置 TLS，无法建立 HTTPS 连接".into()))?;
+            let tls_config = inner.config.tls.clone().ok_or_else(|| Error::Tls("未配置 TLS，无法建立 HTTPS 连接".into()))?;
 
             tcp.set_read_timeout(Some(inner.config.connect_timeout))?;
             tcp.set_write_timeout(Some(inner.config.connect_timeout))?;
@@ -275,45 +245,24 @@ impl ConnectionPool {
         self.inner.evict_expired();
         if let Some(entry) = self.inner.pop_idle(&key) {
             self.inner.hits.fetch_add(1, Ordering::Relaxed);
-            return Ok(PooledConnection {
-                conn: Some(entry.conn),
-                key,
-                inner: Arc::downgrade(&self.inner),
-                reused: true,
-                broken: false,
-                created_at: entry.created_at,
-            });
+            return Ok(PooledConnection { conn: Some(entry.conn), key, inner: Arc::downgrade(&self.inner), reused: true, broken: false, created_at: entry.created_at });
         }
         self.inner.misses.fetch_add(1, Ordering::Relaxed);
         let conn = create_connection(&self.inner, key.scheme, &key.host, key.port)?;
-        Ok(PooledConnection {
-            conn: Some(conn),
-            key,
-            inner: Arc::downgrade(&self.inner),
-            reused: false,
-            broken: false,
-            created_at: Instant::now(),
-        })
+        Ok(PooledConnection { conn: Some(conn), key, inner: Arc::downgrade(&self.inner), reused: false, broken: false, created_at: Instant::now() })
     }
 
     pub fn preconnect(&self, scheme: Scheme, host: &str, port: u16, count: usize) -> Result<usize> {
         let mut established = 0usize;
         for _ in 0..count {
             let conn = create_connection(&self.inner, scheme, host, port)?;
-            self.inner
-                .put_idle(PoolKey::new(scheme, host, port), conn, Instant::now());
+            self.inner.put_idle(PoolKey::new(scheme, host, port), conn, Instant::now());
             established += 1;
         }
         Ok(established)
     }
 
-    pub fn preconnect_background(
-        self: &Arc<Self>,
-        scheme: Scheme,
-        host: String,
-        port: u16,
-        count: usize,
-    ) -> JoinHandle<Result<usize>> {
+    pub fn preconnect_background(self: &Arc<Self>, scheme: Scheme, host: String, port: u16, count: usize) -> JoinHandle<Result<usize>> {
         let pool = Arc::clone(self);
         thread::spawn(move || pool.preconnect(scheme, &host, port, count))
     }
@@ -323,11 +272,7 @@ impl ConnectionPool {
     }
 
     pub fn close(&self) {
-        self.inner
-            .idle
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.inner.idle.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     pub fn stats(&self) -> PoolStats {
@@ -461,12 +406,7 @@ mod tests {
                     }
                 }
             });
-            Self {
-                addr,
-                connections,
-                stop,
-                handle: Some(handle),
-            }
+            Self { addr, connections, stop, handle: Some(handle) }
         }
 
         fn connections(&self) -> u64 {
@@ -504,16 +444,12 @@ mod tests {
         let server = CountingServer::start();
         let pool = ConnectionPool::new(PoolConfig::default());
 
-        let first = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let first = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(!first.reused());
         assert!(first.peer_addr().is_some());
         drop(first);
 
-        let second = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let second = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(second.reused());
         drop(second);
 
@@ -530,17 +466,13 @@ mod tests {
         let server = CountingServer::start();
         let pool = ConnectionPool::new(PoolConfig::default());
 
-        let mut conn = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let mut conn = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         conn.mark_broken();
         assert!(conn.is_broken());
         drop(conn);
         assert_eq!(pool.stats().idle, 0);
 
-        let next = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let next = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(!next.reused());
         assert_eq!(pool.stats().created, 2);
         server.wait_connections(2);
@@ -549,19 +481,12 @@ mod tests {
     #[test]
     fn idle_timeout_evicts_connections() {
         let server = CountingServer::start();
-        let config = PoolConfig {
-            idle_timeout: Duration::from_millis(30),
-            ..PoolConfig::default()
-        };
+        let config = PoolConfig { idle_timeout: Duration::from_millis(30), ..PoolConfig::default() };
         let pool = ConnectionPool::new(config);
-        let conn = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let conn = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         drop(conn);
         thread::sleep(Duration::from_millis(60));
-        let next = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let next = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(!next.reused());
         let stats = pool.stats();
         assert_eq!(stats.created, 2);
@@ -571,20 +496,12 @@ mod tests {
     #[test]
     fn max_lifetime_evicts_connections() {
         let server = CountingServer::start();
-        let config = PoolConfig {
-            max_lifetime: Some(Duration::from_millis(25)),
-            idle_timeout: Duration::from_secs(60),
-            ..PoolConfig::default()
-        };
+        let config = PoolConfig { max_lifetime: Some(Duration::from_millis(25)), idle_timeout: Duration::from_secs(60), ..PoolConfig::default() };
         let pool = ConnectionPool::new(config);
-        let conn = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let conn = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         drop(conn);
         thread::sleep(Duration::from_millis(50));
-        let next = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let next = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(!next.reused());
         assert_eq!(pool.stats().expired, 1);
     }
@@ -593,20 +510,14 @@ mod tests {
     fn preconnect_warms_the_pool() {
         let server = CountingServer::start();
         let pool = ConnectionPool::new(PoolConfig::default());
-        let created = pool
-            .preconnect(Scheme::Http, &server.host(), server.port(), 2)
-            .unwrap();
+        let created = pool.preconnect(Scheme::Http, &server.host(), server.port(), 2).unwrap();
         assert_eq!(created, 2);
         let stats = pool.stats();
         assert_eq!(stats.idle, 2);
         assert_eq!(stats.created, 2);
 
-        let a = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
-        let b = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let a = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
+        let b = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(a.reused());
         assert!(b.reused());
         assert_eq!(pool.stats().misses, 0);
@@ -616,14 +527,9 @@ mod tests {
     #[test]
     fn preconnect_respects_idle_capacity() {
         let server = CountingServer::start();
-        let config = PoolConfig {
-            max_idle_per_host: 2,
-            ..PoolConfig::default()
-        };
+        let config = PoolConfig { max_idle_per_host: 2, ..PoolConfig::default() };
         let pool = ConnectionPool::new(config);
-        let created = pool
-            .preconnect(Scheme::Http, &server.host(), server.port(), 4)
-            .unwrap();
+        let created = pool.preconnect(Scheme::Http, &server.host(), server.port(), 4).unwrap();
         assert_eq!(created, 4);
         let stats = pool.stats();
         assert_eq!(stats.idle, 2);
@@ -657,15 +563,9 @@ mod tests {
     #[test]
     fn https_without_tls_config_fails() {
         let server = CountingServer::start();
-        let config = PoolConfig {
-            tls: None,
-            ..PoolConfig::default()
-        };
+        let config = PoolConfig { tls: None, ..PoolConfig::default() };
         let pool = ConnectionPool::new(config);
-        let err = pool
-            .checkout(Scheme::Https, &server.host(), server.port())
-            .err()
-            .unwrap();
+        let err = pool.checkout(Scheme::Https, &server.host(), server.port()).err().unwrap();
         assert!(matches!(err, Error::Tls(_)), "{err:?}");
     }
 
@@ -673,14 +573,11 @@ mod tests {
     fn close_clears_idle_connections() {
         let server = CountingServer::start();
         let pool = ConnectionPool::new(PoolConfig::default());
-        pool.preconnect(Scheme::Http, &server.host(), server.port(), 2)
-            .unwrap();
+        pool.preconnect(Scheme::Http, &server.host(), server.port(), 2).unwrap();
         assert_eq!(pool.stats().idle, 2);
         pool.close();
         assert_eq!(pool.stats().idle, 0);
-        let conn = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let conn = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         assert!(!conn.reused());
     }
 
@@ -688,9 +585,7 @@ mod tests {
     fn into_inner_detaches_from_pool() {
         let server = CountingServer::start();
         let pool = ConnectionPool::new(PoolConfig::default());
-        let conn = pool
-            .checkout(Scheme::Http, &server.host(), server.port())
-            .unwrap();
+        let conn = pool.checkout(Scheme::Http, &server.host(), server.port()).unwrap();
         let inner = conn.into_inner();
         assert_eq!(pool.stats().idle, 0);
         assert_eq!(inner.tcp().peer_addr().unwrap(), server.addr);
@@ -705,8 +600,7 @@ mod tests {
             }
         }
         let server = CountingServer::start();
-        let pool =
-            ConnectionPool::with_resolver(PoolConfig::default(), StaticResolver(server.addr));
+        let pool = ConnectionPool::with_resolver(PoolConfig::default(), StaticResolver(server.addr));
         let conn = pool.checkout(Scheme::Http, "service.internal", 80).unwrap();
         assert!(conn.peer_addr().is_some());
     }

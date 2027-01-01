@@ -71,51 +71,19 @@ impl Drop for KcpSession {
 
 impl KcpConnector {
     pub fn new(remote_addr: &str) -> io::Result<Self> {
-        let remote_addr = remote_addr.parse().map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid address: {}", e),
-            )
-        })?;
+        let remote_addr = remote_addr.parse().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("invalid address: {}", e)))?;
 
-        Ok(Self {
-            remote_addr,
-            config: KcpConfig::default(),
-            conv: None,
-            recv_buf_size: DEFAULT_RECV_BUF_SIZE,
-            transport: None,
-            conv_generator: None,
-        })
+        Ok(Self { remote_addr, config: KcpConfig::default(), conv: None, recv_buf_size: DEFAULT_RECV_BUF_SIZE, transport: None, conv_generator: None })
     }
 
-    pub fn from_socket(
-        socket: UdpSocket,
-        remote_addr: &str,
-        config: KcpConfig,
-    ) -> io::Result<Self> {
+    pub fn from_socket(socket: UdpSocket, remote_addr: &str, config: KcpConfig) -> io::Result<Self> {
         Self::from_transport(Arc::new(UdpTransport::new(socket)), remote_addr, config)
     }
 
-    pub fn from_transport(
-        transport: Arc<dyn KcpTransport>,
-        remote_addr: &str,
-        config: KcpConfig,
-    ) -> io::Result<Self> {
-        let remote_addr = remote_addr.parse().map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid address: {}", e),
-            )
-        })?;
+    pub fn from_transport(transport: Arc<dyn KcpTransport>, remote_addr: &str, config: KcpConfig) -> io::Result<Self> {
+        let remote_addr = remote_addr.parse().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("invalid address: {}", e)))?;
 
-        Ok(Self {
-            remote_addr,
-            config,
-            conv: None,
-            recv_buf_size: DEFAULT_RECV_BUF_SIZE,
-            transport: Some(transport),
-            conv_generator: None,
-        })
+        Ok(Self { remote_addr, config, conv: None, recv_buf_size: DEFAULT_RECV_BUF_SIZE, transport: Some(transport), conv_generator: None })
     }
 
     pub fn with_config(mut self, config: KcpConfig) -> Self {
@@ -158,13 +126,7 @@ impl KcpConnector {
         self
     }
 
-    pub fn set_nodelay(
-        &mut self,
-        nodelay: bool,
-        interval: u32,
-        resend: u32,
-        nc: bool,
-    ) -> &mut Self {
+    pub fn set_nodelay(&mut self, nodelay: bool, interval: u32, resend: u32, nc: bool) -> &mut Self {
         self.config.nodelay = nodelay;
         self.config.interval = interval;
         self.config.resend = resend;
@@ -204,9 +166,7 @@ impl KcpConnector {
     }
 
     #[allow(clippy::type_complexity)]
-    pub async fn connect_with_handles(
-        &self,
-    ) -> io::Result<(KcpSession, JoinHandle<()>, JoinHandle<()>)> {
+    pub async fn connect_with_handles(&self) -> io::Result<(KcpSession, JoinHandle<()>, JoinHandle<()>)> {
         let (session, recv_task, timeout_task) = self.do_connect().await?;
         Ok((session, recv_task, timeout_task))
     }
@@ -235,13 +195,7 @@ impl KcpConnector {
         let closed = Arc::new(AtomicBool::new(false));
         let shutdown_notify = Arc::new(Notify::new());
 
-        let conn = Arc::new(KcpConnection::new(
-            conv,
-            self.remote_addr,
-            &self.config,
-            transport,
-            true,
-        ));
+        let conn = Arc::new(KcpConnection::new(conv, self.remote_addr, &self.config, transport, true));
 
         let conn_clone = conn.clone();
         let recv_notify = shutdown_notify.clone();
@@ -305,13 +259,7 @@ impl KcpConnector {
             }
         });
 
-        let session = KcpSession {
-            conn,
-            recv_handle: recv_task.abort_handle(),
-            timeout_handle: timeout_task.abort_handle(),
-            closed,
-            shutdown_notify,
-        };
+        let session = KcpSession { conn, recv_handle: recv_task.abort_handle(), timeout_handle: timeout_task.abort_handle(), closed, shutdown_notify };
 
         Ok((session, recv_task, timeout_task))
     }
@@ -343,14 +291,7 @@ mod tests {
 
     #[test]
     fn test_builder_chain() {
-        let connector = KcpConnector::new("127.0.0.1:12345")
-            .unwrap()
-            .nodelay(true, 10, 2, false)
-            .wndsize(256, 256)
-            .mtu(1400)
-            .timeout(Duration::from_secs(30))
-            .recv_buf_size(8192)
-            .conv(42);
+        let connector = KcpConnector::new("127.0.0.1:12345").unwrap().nodelay(true, 10, 2, false).wndsize(256, 256).mtu(1400).timeout(Duration::from_secs(30)).recv_buf_size(8192).conv(42);
 
         assert_eq!(connector.conv, Some(42));
         assert_eq!(connector.recv_buf_size, 8192);
@@ -373,9 +314,7 @@ mod tests {
 
     #[test]
     fn test_recv_buf_size_minimum() {
-        let connector = KcpConnector::new("127.0.0.1:12345")
-            .unwrap()
-            .recv_buf_size(100);
+        let connector = KcpConnector::new("127.0.0.1:12345").unwrap().recv_buf_size(100);
         assert_eq!(connector.recv_buf_size, 512);
     }
 
@@ -443,10 +382,7 @@ mod tests {
         let connector = KcpConnector::new(&addr).unwrap().conv(1);
         let (conn, recv_handle) = connector.connect_with_recv_task().await.unwrap();
 
-        assert!(
-            !recv_handle.is_finished(),
-            "recv_task must still be running after return"
-        );
+        assert!(!recv_handle.is_finished(), "recv_task must still be running after return");
         assert!(!conn.is_dead().await, "connection must be alive");
 
         recv_handle.abort();
@@ -474,14 +410,8 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(300)).await;
 
-        assert!(
-            !conn.is_dead().await,
-            "connection must not be closed by leaked session Drop"
-        );
-        assert!(
-            !recv_handle.is_finished(),
-            "recv_task must not be aborted by leaked session Drop"
-        );
+        assert!(!conn.is_dead().await, "connection must not be closed by leaked session Drop");
+        assert!(!recv_handle.is_finished(), "recv_task must not be aborted by leaked session Drop");
 
         recv_handle.abort();
         conn.close();
@@ -520,10 +450,7 @@ mod tests {
         recv_handle.abort();
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        assert!(
-            recv_handle.is_finished(),
-            "recv_task must be finished after abort"
-        );
+        assert!(recv_handle.is_finished(), "recv_task must be finished after abort");
 
         conn.close();
     }
@@ -531,20 +458,14 @@ mod tests {
     #[tokio::test]
     async fn test_zero_timeout_does_not_force_close() {
         let addr = find_free_addr();
-        let connector = KcpConnector::new(&addr)
-            .unwrap()
-            .timeout(Duration::ZERO)
-            .conv(1);
+        let connector = KcpConnector::new(&addr).unwrap().timeout(Duration::ZERO).conv(1);
 
         let session = connector.connect().await.unwrap();
         assert!(session.is_alive().await, "connection should start alive");
 
         tokio::time::sleep(Duration::from_millis(500)).await;
 
-        assert!(
-            session.is_alive().await,
-            "connection must stay alive with Duration::ZERO timeout"
-        );
+        assert!(session.is_alive().await, "connection must stay alive with Duration::ZERO timeout");
 
         session.close().await;
     }
@@ -582,11 +503,7 @@ mod tests {
         assert_eq!(connector.remote_addr, addr.parse::<SocketAddr>().unwrap());
 
         let result = connector.conv(1).connect().await;
-        assert!(
-            result.is_ok(),
-            "from_socket connect should succeed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "from_socket connect should succeed: {:?}", result.err());
     }
 
     #[tokio::test]
@@ -594,18 +511,11 @@ mod tests {
         let addr = find_free_addr();
         let connector = KcpConnector::new(&addr).unwrap().conv(1);
         let result = connector.connect_with_handles().await;
-        assert!(
-            result.is_ok(),
-            "connect_with_handles should succeed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "connect_with_handles should succeed: {:?}", result.err());
 
         let (session, recv_handle, timeout_handle) = result.unwrap();
         assert!(!recv_handle.is_finished(), "recv task should be running");
-        assert!(
-            !timeout_handle.is_finished(),
-            "timeout task should be running"
-        );
+        assert!(!timeout_handle.is_finished(), "timeout task should be running");
         assert!(session.is_alive().await);
 
         session.close().await;
@@ -635,10 +545,6 @@ mod tests {
         assert_eq!(connector.remote_addr.to_string(), addr);
 
         let result = connector.conv(1).connect().await;
-        assert!(
-            result.is_ok(),
-            "from_transport connect should succeed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "from_transport connect should succeed: {:?}", result.err());
     }
 }

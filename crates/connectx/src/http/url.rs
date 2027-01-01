@@ -37,10 +37,7 @@ impl HttpUrl {
             return Err(Error::InvalidUrl(format!("路径包含空白或控制字符: {path}")));
         }
 
-        let authority = authority
-            .rsplit_once('@')
-            .map(|(_, host)| host)
-            .unwrap_or(authority);
+        let authority = authority.rsplit_once('@').map(|(_, host)| host).unwrap_or(authority);
         if authority.is_empty() {
             return Err(Error::InvalidUrl(format!("URL 缺少主机名: {input}")));
         }
@@ -52,17 +49,13 @@ impl HttpUrl {
             let port = if tail.is_empty() {
                 scheme.default_port()
             } else if let Some(port_str) = tail.strip_prefix(':') {
-                port_str
-                    .parse::<u16>()
-                    .map_err(|_| Error::InvalidUrl(format!("非法端口: {port_str}")))?
+                port_str.parse::<u16>().map_err(|_| Error::InvalidUrl(format!("非法端口: {port_str}")))?
             } else {
                 return Err(Error::InvalidUrl(format!("非法主机部分: {authority}")));
             };
             (host.to_string(), port)
         } else if let Some((host, port_str)) = authority.rsplit_once(':') {
-            let port = port_str
-                .parse::<u16>()
-                .map_err(|_| Error::InvalidUrl(format!("非法端口: {port_str}")))?;
+            let port = port_str.parse::<u16>().map_err(|_| Error::InvalidUrl(format!("非法端口: {port_str}")))?;
             (host.to_string(), port)
         } else {
             (authority.to_string(), scheme.default_port())
@@ -78,29 +71,16 @@ impl HttpUrl {
             return Err(Error::InvalidUrl("端口不能为 0".into()));
         }
 
-        Ok(Self {
-            scheme,
-            host: host.to_ascii_lowercase(),
-            port,
-            path,
-        })
+        Ok(Self { scheme, host: host.to_ascii_lowercase(), port, path })
     }
 
     fn host_for_url(&self) -> String {
-        if self.host.contains(':') {
-            format!("[{}]", self.host)
-        } else {
-            self.host.clone()
-        }
+        if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() }
     }
 
     fn authority(&self, include_default_port: bool) -> String {
         let host = self.host_for_url();
-        if include_default_port || self.port != self.scheme.default_port() {
-            format!("{host}:{}", self.port)
-        } else {
-            host
-        }
+        if include_default_port || self.port != self.scheme.default_port() { format!("{host}:{}", self.port) } else { host }
     }
 
     pub fn host_header(&self) -> String {
@@ -108,12 +88,7 @@ impl HttpUrl {
     }
 
     pub fn to_url(&self) -> String {
-        format!(
-            "{}://{}{}",
-            self.scheme.as_str(),
-            self.authority(false),
-            self.path
-        )
+        format!("{}://{}{}", self.scheme.as_str(), self.authority(false), self.path)
     }
 
     fn path_without_query(&self) -> &str {
@@ -146,20 +121,14 @@ impl HttpUrl {
             return Self::parse(&format!("{base}{location_no_fragment}"));
         }
         if location_no_fragment.starts_with('?') {
-            return Self::parse(&format!(
-                "{base}{}{}",
-                self.path_without_query(),
-                location_no_fragment
-            ));
+            return Self::parse(&format!("{base}{}{}", self.path_without_query(), location_no_fragment));
         }
         let base_path = self.path_without_query();
         let dir = match base_path.rfind('/') {
             Some(idx) => &base_path[..=idx],
             None => "/",
         };
-        let relative = location_no_fragment
-            .strip_prefix("./")
-            .unwrap_or(location_no_fragment);
+        let relative = location_no_fragment.strip_prefix("./").unwrap_or(location_no_fragment);
         Self::parse(&format!("{base}{dir}{relative}"))
     }
 }

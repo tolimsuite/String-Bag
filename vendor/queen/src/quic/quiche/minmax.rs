@@ -23,12 +23,7 @@ impl<T> Deref for Minmax<T> {
 
 impl<T: PartialOrd + Copy> Minmax<T> {
     pub fn new(val: T) -> Self {
-        Minmax {
-            estimate: [MinmaxSample {
-                time: Instant::now(),
-                value: val,
-            }; 3],
-        }
+        Minmax { estimate: [MinmaxSample { time: Instant::now(), value: val }; 3] }
     }
 
     pub fn reset(&mut self, time: Instant, meas: T) -> T {

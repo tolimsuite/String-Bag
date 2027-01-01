@@ -20,10 +20,7 @@ mod tests {
         assert!(!version().is_empty());
         let algos = congestion_algorithms();
         for expected in ["reno", "cubic", "bbr"] {
-            assert!(
-                algos.iter().any(|a| a.eq_ignore_ascii_case(expected)),
-                "{algos:?}"
-            );
+            assert!(algos.iter().any(|a| a.eq_ignore_ascii_case(expected)), "{algos:?}");
         }
     }
 
@@ -48,10 +45,7 @@ mod tests {
 
     #[test]
     fn queen_quic_vendor_registry_lists_upstream_stacks() {
-        let names: Vec<String> = quic::vendors()
-            .iter()
-            .map(|v| v.name.to_ascii_lowercase())
-            .collect();
+        let names: Vec<String> = quic::vendors().iter().map(|v| v.name.to_ascii_lowercase()).collect();
         for expected in ["tquic", "quiche"] {
             assert!(names.iter().any(|n| n == expected), "{names:?}");
         }

@@ -20,10 +20,7 @@ impl fmt::Display for KcpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ConvMismatch { expected, got } => {
-                write!(
-                    f,
-                    "conversation id mismatch: expected {expected}, got {got}"
-                )
+                write!(f, "conversation id mismatch: expected {expected}, got {got}")
             }
             Self::InvalidCmd { cmd } => write!(f, "invalid command: {cmd}"),
             Self::EmptyData => write!(f, "empty data"),
@@ -36,14 +33,8 @@ impl fmt::Display for KcpError {
             }
             Self::RecvQueueEmpty => write!(f, "receive queue empty"),
             Self::IncompletePacket => write!(f, "incomplete packet"),
-            Self::BufferTooSmall {
-                required,
-                available,
-            } => {
-                write!(
-                    f,
-                    "buffer too small: required {required}, available {available}"
-                )
+            Self::BufferTooSmall { required, available } => {
+                write!(f, "buffer too small: required {required}, available {available}")
             }
             Self::DeadLink => write!(f, "dead link"),
             Self::Timeout => write!(f, "operation timed out"),
@@ -66,10 +57,7 @@ mod tests {
 
     #[test]
     fn test_error_display_conv_mismatch() {
-        let err = KcpError::ConvMismatch {
-            expected: 42,
-            got: 99,
-        };
+        let err = KcpError::ConvMismatch { expected: 42, got: 99 };
         let msg = format!("{err}");
         assert!(msg.contains("42"));
         assert!(msg.contains("99"));
@@ -85,20 +73,8 @@ mod tests {
         let _ = format!("{}", KcpError::TooManyFragments { count: 10, max: 5 });
         let _ = format!("{}", KcpError::MtuTooSmall { mtu: 50, min: 100 });
         let _ = format!("{}", KcpError::InputTooShort { len: 5, min: 24 });
-        let _ = format!(
-            "{}",
-            KcpError::BufferTooSmall {
-                required: 100,
-                available: 50,
-            }
-        );
-        let _ = format!(
-            "{}",
-            KcpError::SendBackpressure {
-                wait_snd: 5,
-                max: 3,
-            }
-        );
+        let _ = format!("{}", KcpError::BufferTooSmall { required: 100, available: 50 });
+        let _ = format!("{}", KcpError::SendBackpressure { wait_snd: 5, max: 3 });
         let _ = format!("{}", KcpError::InvalidCmd { cmd: 99 });
     }
 

@@ -37,10 +37,7 @@ impl<T> QueueState<T> {
     }
 
     fn pop(&mut self) -> Option<T> {
-        self.high
-            .pop_front()
-            .or_else(|| self.normal.pop_front())
-            .or_else(|| self.low.pop_front())
+        self.high.pop_front().or_else(|| self.normal.pop_front()).or_else(|| self.low.pop_front())
     }
 }
 
@@ -54,17 +51,7 @@ pub struct PriorityQueue<T> {
 
 impl<T> PriorityQueue<T> {
     pub fn new(capacity: usize) -> Self {
-        Self {
-            state: Mutex::new(QueueState {
-                high: VecDeque::new(),
-                normal: VecDeque::new(),
-                low: VecDeque::new(),
-                closed: false,
-            }),
-            not_empty: Condvar::new(),
-            not_full: Condvar::new(),
-            capacity,
-        }
+        Self { state: Mutex::new(QueueState { high: VecDeque::new(), normal: VecDeque::new(), low: VecDeque::new(), closed: false }), not_empty: Condvar::new(), not_full: Condvar::new(), capacity }
     }
 
     pub fn capacity(&self) -> usize {
@@ -130,10 +117,7 @@ impl<T> PriorityQueue<T> {
             if now >= deadline {
                 return Ok(false);
             }
-            let (guard, _) = self
-                .not_full
-                .wait_timeout(state, deadline - now)
-                .unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = self.not_full.wait_timeout(state, deadline - now).unwrap_or_else(|e| e.into_inner());
             state = guard;
         }
     }
@@ -159,10 +143,7 @@ impl<T> PriorityQueue<T> {
             if state.closed {
                 return None;
             }
-            state = self
-                .not_empty
-                .wait(state)
-                .unwrap_or_else(|e| e.into_inner());
+            state = self.not_empty.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
 
@@ -182,10 +163,7 @@ impl<T> PriorityQueue<T> {
             if now >= deadline {
                 return Ok(None);
             }
-            let (guard, _) = self
-                .not_empty
-                .wait_timeout(state, deadline - now)
-                .unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = self.not_empty.wait_timeout(state, deadline - now).unwrap_or_else(|e| e.into_inner());
             state = guard;
         }
     }

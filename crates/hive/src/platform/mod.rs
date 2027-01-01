@@ -89,22 +89,8 @@ pub struct TuningProfile {
 }
 
 impl TuningProfile {
-    pub fn custom(
-        name: impl Into<String>,
-        description: impl Into<String>,
-        settings: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            description: description.into(),
-            settings: settings
-                .into_iter()
-                .map(|(key, value)| TunableSetting {
-                    key: key.into(),
-                    value: value.into(),
-                })
-                .collect(),
-        }
+    pub fn custom(name: impl Into<String>, description: impl Into<String>, settings: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Self {
+        Self { name: name.into(), description: description.into(), settings: settings.into_iter().map(|(key, value)| TunableSetting { key: key.into(), value: value.into() }).collect() }
     }
 }
 
@@ -153,10 +139,7 @@ impl ApplyReport {
     }
 
     pub fn count(&self, predicate: impl Fn(&ApplyStatus) -> bool) -> usize {
-        self.outcomes
-            .iter()
-            .filter(|o| predicate(&o.status))
-            .count()
+        self.outcomes.iter().filter(|o| predicate(&o.status)).count()
     }
 
     pub fn is_success(&self) -> bool {
@@ -191,11 +174,7 @@ pub fn platform_name() -> &'static str {
 }
 
 pub fn platform_supported() -> bool {
-    cfg!(any(
-        target_os = "macos",
-        target_os = "linux",
-        target_os = "windows"
-    ))
+    cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows"))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -216,9 +195,7 @@ impl TunableBackend for UnsupportedBackend {
     }
 
     fn write(&self, key: &str, _value: &str) -> Result<()> {
-        Err(Error::Unsupported(format!(
-            "当前平台不支持系统 TCP 参数调优（{key}）"
-        )))
+        Err(Error::Unsupported(format!("当前平台不支持系统 TCP 参数调优（{key}）")))
     }
 }
 
@@ -282,14 +259,7 @@ pub fn snapshot_with(backend: &dyn TunableBackend) -> Result<TuningSnapshot> {
             values.insert(spec.key.to_string(), value);
         }
     }
-    Ok(TuningSnapshot {
-        platform: backend.platform().to_string(),
-        captured_at_unix: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-        values,
-    })
+    Ok(TuningSnapshot { platform: backend.platform().to_string(), captured_at_unix: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), values })
 }
 
 fn profile(name: &str, description: &str, settings: &[(&str, &str)]) -> TuningProfile {
@@ -300,46 +270,22 @@ pub fn profiles() -> Vec<TuningProfile> {
     #[cfg(target_os = "macos")]
     {
         vec![
-            profile(
-                "throughput",
-                "提升大流量吞吐：增大 TCP 收发缓冲与自动调节上限，开启 TSO 与 TCP Fast Open",
-                macos::THROUGHPUT,
-            ),
-            profile(
-                "low_latency",
-                "降低交互延迟：关闭延迟确认（delayed ACK），缩短 keepalive 探测周期",
-                macos::LOW_LATENCY,
-            ),
+            profile("throughput", "提升大流量吞吐：增大 TCP 收发缓冲与自动调节上限，开启 TSO 与 TCP Fast Open", macos::THROUGHPUT),
+            profile("low_latency", "降低交互延迟：关闭延迟确认（delayed ACK），缩短 keepalive 探测周期", macos::LOW_LATENCY),
         ]
     }
     #[cfg(target_os = "linux")]
     {
         vec![
-            profile(
-                "throughput",
-                "提升大流量吞吐：增大 TCP 缓冲与自动调节上限，启用 BBR、MTU 探测与 TCP Fast Open",
-                linux::THROUGHPUT,
-            ),
-            profile(
-                "low_latency",
-                "降低交互延迟：开启 TCP Fast Open、MTU 探测，关闭空闲后慢启动",
-                linux::LOW_LATENCY,
-            ),
+            profile("throughput", "提升大流量吞吐：增大 TCP 缓冲与自动调节上限，启用 BBR、MTU 探测与 TCP Fast Open", linux::THROUGHPUT),
+            profile("low_latency", "降低交互延迟：开启 TCP Fast Open、MTU 探测，关闭空闲后慢启动", linux::LOW_LATENCY),
         ]
     }
     #[cfg(target_os = "windows")]
     {
         vec![
-            profile(
-                "throughput",
-                "提升大流量吞吐：开启接收窗口自动调优与时间戳，使用 Cubic 拥塞控制",
-                windows::THROUGHPUT,
-            ),
-            profile(
-                "low_latency",
-                "改善延迟稳定性：开启时间戳与 ECN，保持接收窗口自动调优",
-                windows::LOW_LATENCY,
-            ),
+            profile("throughput", "提升大流量吞吐：开启接收窗口自动调优与时间戳，使用 Cubic 拥塞控制", windows::THROUGHPUT),
+            profile("low_latency", "改善延迟稳定性：开启时间戳与 ECN，保持接收窗口自动调优", windows::LOW_LATENCY),
         ]
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -353,152 +299,71 @@ fn validate_value(kind: ValueKind, value: &str) -> Result<()> {
         return Err(Error::InvalidInput("参数值不能为空或带首尾空白".into()));
     }
     match kind {
-        ValueKind::Integer => value
-            .parse::<i64>()
-            .map(|_| ())
-            .map_err(|_| Error::InvalidInput(format!("期望整数，得到 `{value}`"))),
+        ValueKind::Integer => value.parse::<i64>().map(|_| ()).map_err(|_| Error::InvalidInput(format!("期望整数，得到 `{value}`"))),
         ValueKind::IntegerList(n) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() != n {
-                return Err(Error::InvalidInput(format!(
-                    "期望 {n} 个整数，得到 {} 个",
-                    parts.len()
-                )));
+                return Err(Error::InvalidInput(format!("期望 {n} 个整数，得到 {} 个", parts.len())));
             }
             for part in parts {
-                part.parse::<i64>()
-                    .map_err(|_| Error::InvalidInput(format!("期望整数，得到 `{part}`")))?;
+                part.parse::<i64>().map_err(|_| Error::InvalidInput(format!("期望整数，得到 `{part}`")))?;
             }
             Ok(())
         }
         ValueKind::Choice => {
-            let ok = value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-            if ok {
-                Ok(())
-            } else {
-                Err(Error::InvalidInput(format!(
-                    "期望字母/数字/下划线/连字符，得到 `{value}`"
-                )))
-            }
+            let ok = value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+            if ok { Ok(()) } else { Err(Error::InvalidInput(format!("期望字母/数字/下划线/连字符，得到 `{value}`"))) }
         }
     }
 }
 
-fn apply_one(
-    backend: &dyn TunableBackend,
-    specs: &[TunableSpec],
-    key: &str,
-    value: &str,
-) -> ApplyOutcome {
+fn apply_one(backend: &dyn TunableBackend, specs: &[TunableSpec], key: &str, value: &str) -> ApplyOutcome {
     let Some(spec) = specs.iter().find(|s| s.key == key) else {
-        return ApplyOutcome {
-            key: key.to_string(),
-            previous: None,
-            requested: value.to_string(),
-            status: ApplyStatus::Unsupported,
-        };
+        return ApplyOutcome { key: key.to_string(), previous: None, requested: value.to_string(), status: ApplyStatus::Unsupported };
     };
 
     let previous = match backend.read(spec.key) {
         Ok(Some(v)) => v,
         Ok(None) => {
-            return ApplyOutcome {
-                key: key.to_string(),
-                previous: None,
-                requested: value.to_string(),
-                status: ApplyStatus::Unsupported,
-            };
+            return ApplyOutcome { key: key.to_string(), previous: None, requested: value.to_string(), status: ApplyStatus::Unsupported };
         }
         Err(e) => {
-            return ApplyOutcome {
-                key: key.to_string(),
-                previous: None,
-                requested: value.to_string(),
-                status: ApplyStatus::Failed(e.to_string()),
-            };
+            return ApplyOutcome { key: key.to_string(), previous: None, requested: value.to_string(), status: ApplyStatus::Failed(e.to_string()) };
         }
     };
 
     if let Err(e) = validate_value(spec.kind, value) {
-        return ApplyOutcome {
-            key: key.to_string(),
-            previous: Some(previous),
-            requested: value.to_string(),
-            status: ApplyStatus::Failed(e.to_string()),
-        };
+        return ApplyOutcome { key: key.to_string(), previous: Some(previous), requested: value.to_string(), status: ApplyStatus::Failed(e.to_string()) };
     }
 
     if previous == value {
-        return ApplyOutcome {
-            key: key.to_string(),
-            previous: Some(previous),
-            requested: value.to_string(),
-            status: ApplyStatus::Unchanged,
-        };
+        return ApplyOutcome { key: key.to_string(), previous: Some(previous), requested: value.to_string(), status: ApplyStatus::Unchanged };
     }
 
     match backend.write(spec.key, value) {
-        Ok(()) => ApplyOutcome {
-            key: key.to_string(),
-            previous: Some(previous),
-            requested: value.to_string(),
-            status: ApplyStatus::Applied,
-        },
-        Err(e) => ApplyOutcome {
-            key: key.to_string(),
-            previous: Some(previous),
-            requested: value.to_string(),
-            status: ApplyStatus::Failed(e.to_string()),
-        },
+        Ok(()) => ApplyOutcome { key: key.to_string(), previous: Some(previous), requested: value.to_string(), status: ApplyStatus::Applied },
+        Err(e) => ApplyOutcome { key: key.to_string(), previous: Some(previous), requested: value.to_string(), status: ApplyStatus::Failed(e.to_string()) },
     }
 }
 
-pub fn apply_profile_with(
-    backend: &dyn TunableBackend,
-    profile: &TuningProfile,
-) -> Result<ApplyReport> {
+pub fn apply_profile_with(backend: &dyn TunableBackend, profile: &TuningProfile) -> Result<ApplyReport> {
     let before = snapshot_with(backend)?;
     let specs = backend.specs();
-    let outcomes = profile
-        .settings
-        .iter()
-        .map(|s| apply_one(backend, &specs, &s.key, &s.value))
-        .collect();
-    Ok(ApplyReport {
-        platform: backend.platform().to_string(),
-        outcomes,
-        snapshot: Some(before),
-    })
+    let outcomes = profile.settings.iter().map(|s| apply_one(backend, &specs, &s.key, &s.value)).collect();
+    Ok(ApplyReport { platform: backend.platform().to_string(), outcomes, snapshot: Some(before) })
 }
 
 pub fn apply_profile(profile: &TuningProfile) -> Result<ApplyReport> {
     apply_profile_with(native_backend().as_ref(), profile)
 }
 
-pub fn restore_with(
-    backend: &dyn TunableBackend,
-    snapshot: &TuningSnapshot,
-) -> Result<ApplyReport> {
+pub fn restore_with(backend: &dyn TunableBackend, snapshot: &TuningSnapshot) -> Result<ApplyReport> {
     if snapshot.platform != backend.platform() {
-        return Err(Error::InvalidConfig(format!(
-            "快照平台 `{}` 与当前平台 `{}` 不匹配",
-            snapshot.platform,
-            backend.platform()
-        )));
+        return Err(Error::InvalidConfig(format!("快照平台 `{}` 与当前平台 `{}` 不匹配", snapshot.platform, backend.platform())));
     }
     let specs = backend.specs();
-    let outcomes = snapshot
-        .values
-        .iter()
-        .map(|(key, value)| apply_one(backend, &specs, key, value))
-        .collect();
-    Ok(ApplyReport {
-        platform: backend.platform().to_string(),
-        outcomes,
-        snapshot: None,
-    })
+    let outcomes = snapshot.values.iter().map(|(key, value)| apply_one(backend, &specs, key, value)).collect();
+    Ok(ApplyReport { platform: backend.platform().to_string(), outcomes, snapshot: None })
 }
 
 pub fn restore(snapshot: &TuningSnapshot) -> Result<ApplyReport> {
@@ -511,30 +376,10 @@ mod tests {
     use std::sync::Mutex;
 
     static MOCK_SPECS: &[TunableSpec] = &[
-        TunableSpec {
-            key: "mock.int",
-            description: "整数项",
-            kind: ValueKind::Integer,
-            requires_root: true,
-        },
-        TunableSpec {
-            key: "mock.list",
-            description: "整数列表",
-            kind: ValueKind::IntegerList(3),
-            requires_root: true,
-        },
-        TunableSpec {
-            key: "mock.choice",
-            description: "枚举标识符",
-            kind: ValueKind::Choice,
-            requires_root: false,
-        },
-        TunableSpec {
-            key: "mock.readonly",
-            description: "不可写项",
-            kind: ValueKind::Integer,
-            requires_root: false,
-        },
+        TunableSpec { key: "mock.int", description: "整数项", kind: ValueKind::Integer, requires_root: true },
+        TunableSpec { key: "mock.list", description: "整数列表", kind: ValueKind::IntegerList(3), requires_root: true },
+        TunableSpec { key: "mock.choice", description: "枚举标识符", kind: ValueKind::Choice, requires_root: false },
+        TunableSpec { key: "mock.readonly", description: "不可写项", kind: ValueKind::Integer, requires_root: false },
     ];
 
     struct MockBackend {
@@ -549,10 +394,7 @@ mod tests {
             values.insert("mock.list".into(), "1 2 3".into());
             values.insert("mock.choice".into(), "cubic".into());
             values.insert("mock.readonly".into(), "7".into());
-            Self {
-                values: Mutex::new(values),
-                fail_keys: vec!["mock.readonly".into()],
-            }
+            Self { values: Mutex::new(values), fail_keys: vec!["mock.readonly".into()] }
         }
 
         fn get(&self, key: &str) -> Option<String> {
@@ -577,10 +419,7 @@ mod tests {
             if self.fail_keys.iter().any(|k| k == key) {
                 return Err(Error::Permission(format!("{key} 需要管理员权限")));
             }
-            self.values
-                .lock()
-                .unwrap()
-                .insert(key.to_string(), value.to_string());
+            self.values.lock().unwrap().insert(key.to_string(), value.to_string());
             Ok(())
         }
     }
@@ -617,18 +456,8 @@ mod tests {
     #[test]
     fn apply_profile_snapshots_and_reports_each_item() {
         let backend = MockBackend::new();
-        let profile = TuningProfile::custom(
-            "test",
-            "测试方案",
-            [
-                ("mock.int", "20"),
-                ("mock.list", "4 5 6"),
-                ("mock.choice", "cubic"),
-                ("mock.readonly", "8"),
-                ("mock.unknown", "1"),
-                ("mock.int2", "x"),
-            ],
-        );
+        let profile =
+            TuningProfile::custom("test", "测试方案", [("mock.int", "20"), ("mock.list", "4 5 6"), ("mock.choice", "cubic"), ("mock.readonly", "8"), ("mock.unknown", "1"), ("mock.int2", "x")]);
         let report = apply_profile_with(&backend, &profile).unwrap();
         assert_eq!(report.platform, "mock");
         assert_eq!(report.outcomes.len(), 6);
@@ -643,10 +472,7 @@ mod tests {
         assert_eq!(by_key("mock.int").previous.as_deref(), Some("10"));
         assert_eq!(by_key("mock.list").status, ApplyStatus::Applied);
         assert_eq!(by_key("mock.choice").status, ApplyStatus::Unchanged);
-        assert!(matches!(
-            by_key("mock.readonly").status,
-            ApplyStatus::Failed(_)
-        ));
+        assert!(matches!(by_key("mock.readonly").status, ApplyStatus::Failed(_)));
         assert_eq!(by_key("mock.unknown").status, ApplyStatus::Unsupported);
 
         let snap = report.snapshot.unwrap();
@@ -681,11 +507,7 @@ mod tests {
     #[test]
     fn restore_checks_platform() {
         let backend = MockBackend::new();
-        let snap = TuningSnapshot {
-            platform: "other-os".into(),
-            captured_at_unix: 0,
-            values: BTreeMap::new(),
-        };
+        let snap = TuningSnapshot { platform: "other-os".into(), captured_at_unix: 0, values: BTreeMap::new() };
         let err = restore_with(&backend, &snap).unwrap_err();
         assert!(matches!(err, Error::InvalidConfig(_)));
     }
@@ -700,11 +522,7 @@ mod tests {
         let back = TuningSnapshot::from_json(&json).unwrap();
         assert_eq!(snap, back);
 
-        let dir = std::env::temp_dir().join(format!(
-            "hive-test-{}-{}",
-            std::process::id(),
-            snap.captured_at_unix
-        ));
+        let dir = std::env::temp_dir().join(format!("hive-test-{}-{}", std::process::id(), snap.captured_at_unix));
         let path = dir.join("nested").join("snapshot.json");
         snap.save(&path).unwrap();
         let loaded = TuningSnapshot::load(&path).unwrap();

@@ -4,10 +4,7 @@ pub mod core;
 
 pub mod tokio_rt;
 
-pub use tokio_rt::{
-    KcpListener, KcpSessionConfig, KcpStream, KcpTokioError, KcpTokioResult, KcpTransport,
-    KcpUdpTransport, bind_udp_socket_pair,
-};
+pub use tokio_rt::{KcpListener, KcpSessionConfig, KcpStream, KcpTokioError, KcpTokioResult, KcpTransport, KcpUdpTransport, bind_udp_socket_pair};
 
 pub use core::{Kcp, KcpConfig, KcpError, KcpResult};
 
@@ -75,39 +72,24 @@ mod tests {
 
     #[tokio::test]
     async fn tokio_udp_loopback_roundtrip() {
-        let mut listener = KcpListener::bind("127.0.0.1:0", KcpSessionConfig::fast())
-            .await
-            .unwrap();
+        let mut listener = KcpListener::bind("127.0.0.1:0", KcpSessionConfig::fast()).await.unwrap();
         let addr = listener.local_addr();
         let conv = 0x00C0_FFEE;
-        let mut client = KcpStream::connect_with_conv(addr, KcpSessionConfig::fast(), conv)
-            .await
-            .unwrap();
+        let mut client = KcpStream::connect_with_conv(addr, KcpSessionConfig::fast(), conv).await.unwrap();
         assert_eq!(client.conv(), conv);
 
-        let (send_result, accept_result) = tokio::join!(
-            client.send_kcp(b"hello kcp udp"),
-            tokio::time::timeout(Duration::from_secs(3), listener.accept())
-        );
+        let (send_result, accept_result) = tokio::join!(client.send_kcp(b"hello kcp udp"), tokio::time::timeout(Duration::from_secs(3), listener.accept()));
         assert_eq!(send_result.unwrap(), 13);
-        let (mut server, peer) = accept_result
-            .expect("accept timed out")
-            .expect("accept failed");
+        let (mut server, peer) = accept_result.expect("accept timed out").expect("accept failed");
         assert_eq!(peer.ip(), std::net::Ipv4Addr::LOCALHOST);
         assert_eq!(peer.port(), client.local_addr().unwrap().port());
         assert_eq!(server.conv(), conv);
 
-        let data = tokio::time::timeout(Duration::from_secs(3), server.recv_kcp())
-            .await
-            .expect("server recv timed out")
-            .unwrap();
+        let data = tokio::time::timeout(Duration::from_secs(3), server.recv_kcp()).await.expect("server recv timed out").unwrap();
         assert_eq!(&data, b"hello kcp udp");
 
         server.send_kcp(b"pong").await.unwrap();
-        let reply = tokio::time::timeout(Duration::from_secs(3), client.recv_kcp())
-            .await
-            .expect("client recv timed out")
-            .unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(3), client.recv_kcp()).await.expect("client recv timed out").unwrap();
         assert_eq!(&reply, b"pong");
         client.close();
         server.close();

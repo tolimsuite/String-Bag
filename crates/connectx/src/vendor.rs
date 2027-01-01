@@ -53,9 +53,8 @@ pub fn self_check() -> Result<VendorSelfCheck> {
     let nest_kcp_roundtrip_ok = received.as_deref() == Some(payload.as_slice());
 
     let msquic_key: [u8; 40] = [
-        0x28, 0x7a, 0x2f, 0x43, 0x2b, 0x8e, 0xa5, 0x1f, 0x33, 0x9c, 0x40, 0x16, 0x57, 0x9d, 0x6a,
-        0x34, 0x0e, 0x2f, 0x1b, 0x6d, 0x31, 0x31, 0x41, 0x8e, 0x2c, 0x10, 0x53, 0x3c, 0x91, 0x7c,
-        0x1c, 0x5d, 0x04, 0x7d, 0x35, 0x2c, 0x60, 0x2f, 0x0a, 0x9c,
+        0x28, 0x7a, 0x2f, 0x43, 0x2b, 0x8e, 0xa5, 0x1f, 0x33, 0x9c, 0x40, 0x16, 0x57, 0x9d, 0x6a, 0x34, 0x0e, 0x2f, 0x1b, 0x6d, 0x31, 0x31, 0x41, 0x8e, 0x2c, 0x10, 0x53, 0x3c, 0x91, 0x7c, 0x1c, 0x5d,
+        0x04, 0x7d, 0x35, 0x2c, 0x60, 0x2f, 0x0a, 0x9c,
     ];
     let nest_msquic_toeplitz_hash = nest::msquic_toeplitz_hash(&msquic_key, &[1, 2, 3, 4, 5, 6]);
     let nest_netfast_hash = nest::netfast_hash(b"connectx-vendor-self-check");
@@ -71,15 +70,13 @@ pub fn self_check() -> Result<VendorSelfCheck> {
     let before = cc.window();
     cc.on_ack(100_000.0, 0.01);
     let queen_congestion_growth_ok = cc.window() > before;
-    let queen_kcp_core_available =
-        std::any::type_name::<queen::kcp::Kcp<fn(&[u8])>>().contains("Kcp");
+    let queen_kcp_core_available = std::any::type_name::<queen::kcp::Kcp<fn(&[u8])>>().contains("Kcp");
 
     let kcp_io_cfg = queen::transport::kcp_io::KcpConfig::fast();
     let std_cfg = queen::transport::kcp2_std::KcpConfig::new();
     let embassy_cfg = queen::transport::kcp2_embassy::EmbKcpConfig::default();
     let conv_next = queen::transport::kcp2_std::ConvGenerator::new(100).next();
-    let queen_transport_compiled_ok =
-        kcp_io_cfg.nodelay && std_cfg.effective_mtu() > 0 && embassy_cfg.mtu > 0 && conv_next != 0;
+    let queen_transport_compiled_ok = kcp_io_cfg.nodelay && std_cfg.effective_mtu() > 0 && embassy_cfg.mtu > 0 && conv_next != 0;
 
     let mut tq_ranges = queen::quic::tquic::ranges::RangeSet::new(8);
     tq_ranges.insert(1..10);
@@ -95,12 +92,8 @@ pub fn self_check() -> Result<VendorSelfCheck> {
     let mut random = [0u8; 16];
     queen::quic::quiche::rand::rand_bytes(&mut random);
     let buf = <queen::quic::quiche::buffers::DefaultBufFactory as queen::quic::quiche::buffers::BufFactory>::buf_from_slice(b"queen");
-    let queen_quic_modules_compiled_ok = tq_ranges.min() == Some(1)
-        && tq_ranges.max() == Some(19)
-        && tq_timer_ok
-        && qc_flow.window() == 20
-        && queen::quic::quiche::rand::rand_u64_uniform(10) < 10
-        && buf.as_ref() == b"queen";
+    let queen_quic_modules_compiled_ok =
+        tq_ranges.min() == Some(1) && tq_ranges.max() == Some(19) && tq_timer_ok && qc_flow.window() == 20 && queen::quic::quiche::rand::rand_u64_uniform(10) < 10 && buf.as_ref() == b"queen";
 
     Ok(VendorSelfCheck {
         nest_version: nest::version().to_string(),

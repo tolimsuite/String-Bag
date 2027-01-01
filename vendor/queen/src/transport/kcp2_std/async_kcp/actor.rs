@@ -20,10 +20,7 @@ const DEFAULT_PENDING_SEND_CAP: usize = 128;
 
 type OutputCollector = Box<dyn Fn(&[u8]) + Send + Sync>;
 
-fn make_output_collector(
-    pool: Arc<ArrayQueue<BytesMut>>,
-    queue_size: usize,
-) -> (OutputCollector, Arc<ArrayQueue<BytesMut>>) {
+fn make_output_collector(pool: Arc<ArrayQueue<BytesMut>>, queue_size: usize) -> (OutputCollector, Arc<ArrayQueue<BytesMut>>) {
     let queue: Arc<ArrayQueue<BytesMut>> = Arc::new(ArrayQueue::new(queue_size));
     let q = queue.clone();
     let collector: OutputCollector = Box::new(move |data: &[u8]| {
@@ -90,11 +87,7 @@ impl KcpActor {
             pending_wait_acks: Vec::new(),
             pending_wait_all: Vec::new(),
             pending_send: VecDeque::new(),
-            pending_send_cap: if pending_send_cap > 0 {
-                pending_send_cap
-            } else {
-                DEFAULT_PENDING_SEND_CAP
-            },
+            pending_send_cap: if pending_send_cap > 0 { pending_send_cap } else { DEFAULT_PENDING_SEND_CAP },
             recv_tmp: BytesMut::with_capacity(128),
             pending_recv_since: None,
             recv_timeout_ms,
@@ -216,29 +209,17 @@ impl KcpActor {
                 } else if self.kcp.is_dead() {
                     let _ = ack.send(Err(KcpError::DeadLink));
                 } else {
-                    self.pending_wait_acks.push(PendingWaitAck {
-                        handle,
-                        deadline: None,
-                        ack,
-                    });
+                    self.pending_wait_acks.push(PendingWaitAck { handle, deadline: None, ack });
                 }
             }
 
-            KcpCmd::WaitAckTimeout {
-                handle,
-                timeout,
-                ack,
-            } => {
+            KcpCmd::WaitAckTimeout { handle, timeout, ack } => {
                 if self.kcp.is_send_acked(handle) {
                     let _ = ack.send(Ok(()));
                 } else if self.kcp.is_dead() {
                     let _ = ack.send(Err(KcpError::DeadLink));
                 } else {
-                    self.pending_wait_acks.push(PendingWaitAck {
-                        handle,
-                        deadline: Some(tokio::time::Instant::now() + timeout),
-                        ack,
-                    });
+                    self.pending_wait_acks.push(PendingWaitAck { handle, deadline: Some(tokio::time::Instant::now() + timeout), ack });
                 }
             }
 
@@ -354,11 +335,7 @@ impl KcpActor {
         }
 
         let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
-        let result = if self.connected {
-            self.transport.try_send_batch_connected(&slices)
-        } else {
-            self.transport.try_send_batch_to(&slices, self.peer)
-        };
+        let result = if self.connected { self.transport.try_send_batch_connected(&slices) } else { self.transport.try_send_batch_to(&slices, self.peer) };
 
         match result {
             Ok(BatchSendResult::All(_)) => {
@@ -415,11 +392,7 @@ impl KcpActor {
         }
 
         let slices: Vec<&[u8]> = orig_pkts.iter().map(BytesMut::as_ref).collect();
-        let result = if self.connected {
-            self.transport.try_send_batch_connected(&slices)
-        } else {
-            self.transport.try_send_batch_to(&slices, self.peer)
-        };
+        let result = if self.connected { self.transport.try_send_batch_connected(&slices) } else { self.transport.try_send_batch_to(&slices, self.peer) };
 
         match result {
             Ok(BatchSendResult::All(_)) => {
@@ -469,11 +442,7 @@ impl KcpActor {
                     continue;
                 };
                 let _ = self.output_pool.push(pkt);
-                let result = if self.connected {
-                    self.transport.try_send(&payload)
-                } else {
-                    self.transport.try_send_to(&payload, self.peer)
-                };
+                let result = if self.connected { self.transport.try_send(&payload) } else { self.transport.try_send_to(&payload, self.peer) };
                 match result {
                     Ok(_) => {}
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -491,11 +460,7 @@ impl KcpActor {
             }
         } else {
             while let Some(pkt) = self.collected.pop() {
-                let result = if self.connected {
-                    self.transport.try_send(&pkt)
-                } else {
-                    self.transport.try_send_to(&pkt, self.peer)
-                };
+                let result = if self.connected { self.transport.try_send(&pkt) } else { self.transport.try_send_to(&pkt, self.peer) };
                 match result {
                     Ok(_) => {
                         let _ = self.output_pool.push(pkt);
@@ -532,18 +497,9 @@ impl KcpActor {
 
     fn retry_pending_batch(&mut self) {
         let total = self.pending_send.len().min(BATCH_RETRY_LIMIT);
-        let items: Vec<&[u8]> = self
-            .pending_send
-            .iter()
-            .take(total)
-            .map(Vec::as_slice)
-            .collect();
+        let items: Vec<&[u8]> = self.pending_send.iter().take(total).map(Vec::as_slice).collect();
 
-        let result = if self.connected {
-            self.transport.try_send_batch_connected(&items)
-        } else {
-            self.transport.try_send_batch_to(&items, self.peer)
-        };
+        let result = if self.connected { self.transport.try_send_batch_connected(&items) } else { self.transport.try_send_batch_to(&items, self.peer) };
 
         match result {
             Ok(BatchSendResult::All(_)) => {
@@ -563,11 +519,7 @@ impl KcpActor {
     fn retry_pending_per_packet(&mut self) {
         while !self.pending_send.is_empty() {
             let pkt = &self.pending_send[0];
-            let result = if self.connected {
-                self.transport.try_send(pkt)
-            } else {
-                self.transport.try_send_to(pkt, self.peer)
-            };
+            let result = if self.connected { self.transport.try_send(pkt) } else { self.transport.try_send_to(pkt, self.peer) };
             match result {
                 Ok(_) => {
                     self.pending_send.pop_front();

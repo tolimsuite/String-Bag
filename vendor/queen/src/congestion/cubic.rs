@@ -12,16 +12,7 @@ pub struct Cubic {
 
 impl Cubic {
     pub fn new(mss: u32, initial_cwnd: u32, c: f64, beta: f64) -> Self {
-        Cubic {
-            cwnd: initial_cwnd,
-            ssthresh: 65535,
-            w_max: 0.0,
-            c,
-            beta,
-            epoch_start: 0.0,
-            mss,
-            in_slow_start: true,
-        }
+        Cubic { cwnd: initial_cwnd, ssthresh: 65535, w_max: 0.0, c, beta, epoch_start: 0.0, mss, in_slow_start: true }
     }
 
     pub fn on_ack(&mut self, rtt_elapsed: f64) {

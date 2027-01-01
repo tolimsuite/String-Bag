@@ -3,10 +3,7 @@ use std::io;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    Io {
-        kind: io::ErrorKind,
-        message: String,
-    },
+    Io { kind: io::ErrorKind, message: String },
 
     Hive(String),
 
@@ -34,14 +31,9 @@ pub enum Error {
 impl Error {
     pub fn is_stale_connection(&self) -> bool {
         match self {
-            Error::Io { kind, .. } => matches!(
-                kind,
-                io::ErrorKind::BrokenPipe
-                    | io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::ConnectionAborted
-                    | io::ErrorKind::UnexpectedEof
-                    | io::ErrorKind::NotConnected
-            ),
+            Error::Io { kind, .. } => {
+                matches!(kind, io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted | io::ErrorKind::UnexpectedEof | io::ErrorKind::NotConnected)
+            }
             _ => false,
         }
     }
@@ -70,20 +62,14 @@ impl std::error::Error for Error {}
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Error::Io {
-            kind: e.kind(),
-            message: e.to_string(),
-        }
+        Error::Io { kind: e.kind(), message: e.to_string() }
     }
 }
 
 impl From<hive::Error> for Error {
     fn from(e: hive::Error) -> Self {
         match e {
-            hive::Error::Io(io_err) => Error::Io {
-                kind: io_err.kind(),
-                message: io_err.to_string(),
-            },
+            hive::Error::Io(io_err) => Error::Io { kind: io_err.kind(), message: io_err.to_string() },
             other => Error::Hive(other.to_string()),
         }
     }

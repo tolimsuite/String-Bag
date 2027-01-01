@@ -31,10 +31,7 @@ mod tests {
         let start = Instant::now();
         pacer.acquire(10_000).unwrap();
         let elapsed = start.elapsed();
-        assert!(
-            elapsed >= Duration::from_millis(70),
-            "等待时间过短: {elapsed:?}"
-        );
+        assert!(elapsed >= Duration::from_millis(70), "等待时间过短: {elapsed:?}");
     }
 
     #[test]
@@ -71,10 +68,7 @@ mod tests {
         thread::sleep(Duration::from_millis(30));
         pacer.set_rate(1_000_000.0, 1_000.0).unwrap();
         let elapsed = handle.join().unwrap();
-        assert!(
-            elapsed < Duration::from_secs(1),
-            "elevated wait: {elapsed:?}"
-        );
+        assert!(elapsed < Duration::from_secs(1), "elevated wait: {elapsed:?}");
     }
 
     #[test]
@@ -102,10 +96,7 @@ mod tests {
         assert!(q.try_push(2, Priority::Normal).unwrap());
         assert!(!q.try_push(3, Priority::Normal).unwrap());
         let start = Instant::now();
-        assert!(
-            !q.push_timeout(3, Priority::Normal, Duration::from_millis(30))
-                .unwrap()
-        );
+        assert!(!q.push_timeout(3, Priority::Normal, Duration::from_millis(30)).unwrap());
         assert!(start.elapsed() >= Duration::from_millis(20));
 
         let popped = q.pop().unwrap();

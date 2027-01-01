@@ -43,12 +43,7 @@ impl LocalServer {
                 thread::spawn(move || serve_connection(stream, handler, r, cap));
             }
         });
-        Self {
-            addr,
-            connections,
-            requests,
-            captured,
-        }
+        Self { addr, connections, requests, captured }
     }
 
     fn url(&self, path: &str) -> String {
@@ -64,12 +59,7 @@ impl LocalServer {
     }
 }
 
-fn serve_connection(
-    mut stream: TcpStream,
-    handler: Handler,
-    requests: Arc<AtomicUsize>,
-    captured: Arc<Mutex<Vec<String>>>,
-) {
+fn serve_connection(mut stream: TcpStream, handler: Handler, requests: Arc<AtomicUsize>, captured: Arc<Mutex<Vec<String>>>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -88,11 +78,7 @@ fn serve_connection(
             .lines()
             .find_map(|line| {
                 let (k, v) = line.split_once(':')?;
-                if k.eq_ignore_ascii_case("content-length") {
-                    v.trim().parse::<usize>().ok()
-                } else {
-                    None
-                }
+                if k.eq_ignore_ascii_case("content-length") { v.trim().parse::<usize>().ok() } else { None }
             })
             .unwrap_or(0);
         let total = body_start + content_length;
@@ -117,31 +103,22 @@ fn serve_connection(
 }
 
 fn find_header_end(buf: &[u8]) -> Option<(usize, usize)> {
-    buf.windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|pos| (pos, pos + 4))
+    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|pos| (pos, pos + 4))
 }
 
 fn closes_after(request_head: &str, response: &[u8]) -> bool {
     let req_lower = request_head.to_ascii_lowercase();
-    let req_close = req_lower
-        .lines()
-        .any(|l| l.starts_with("connection:") && l.contains("close"));
+    let req_close = req_lower.lines().any(|l| l.starts_with("connection:") && l.contains("close"));
     let resp_head = match find_header_end(response) {
         Some((text_end, _)) => String::from_utf8_lossy(&response[..text_end]).to_ascii_lowercase(),
         None => String::from_utf8_lossy(response).to_ascii_lowercase(),
     };
-    let resp_close = resp_head.lines().any(|l| {
-        (l.starts_with("connection:") && l.contains("close")) || l.starts_with("x-test-close:")
-    });
+    let resp_close = resp_head.lines().any(|l| (l.starts_with("connection:") && l.contains("close")) || l.starts_with("x-test-close:"));
     req_close || resp_close
 }
 
 fn simple_response(status_line: &str, extra_headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
-    let mut out = format!(
-        "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\n",
-        body.len()
-    );
+    let mut out = format!("HTTP/1.1 {status_line}\r\nContent-Length: {}\r\n", body.len());
     for (k, v) in extra_headers {
         out.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -189,30 +166,12 @@ fn url_parse_and_normalize() {
 #[test]
 fn url_join_handles_relative_and_absolute_locations() {
     let base = HttpUrl::parse("http://example.com:8080/dir/page?x=1").unwrap();
-    assert_eq!(
-        base.join("/root").unwrap().to_url(),
-        "http://example.com:8080/root"
-    );
-    assert_eq!(
-        base.join("next").unwrap().to_url(),
-        "http://example.com:8080/dir/next"
-    );
-    assert_eq!(
-        base.join("./next").unwrap().to_url(),
-        "http://example.com:8080/dir/next"
-    );
-    assert_eq!(
-        base.join("?y=2").unwrap().to_url(),
-        "http://example.com:8080/dir/page?y=2"
-    );
-    assert_eq!(
-        base.join("https://other.test/z").unwrap().to_url(),
-        "https://other.test/z"
-    );
-    assert_eq!(
-        base.join("//cdn.test/a").unwrap().to_url(),
-        "http://cdn.test/a"
-    );
+    assert_eq!(base.join("/root").unwrap().to_url(), "http://example.com:8080/root");
+    assert_eq!(base.join("next").unwrap().to_url(), "http://example.com:8080/dir/next");
+    assert_eq!(base.join("./next").unwrap().to_url(), "http://example.com:8080/dir/next");
+    assert_eq!(base.join("?y=2").unwrap().to_url(), "http://example.com:8080/dir/page?y=2");
+    assert_eq!(base.join("https://other.test/z").unwrap().to_url(), "https://other.test/z");
+    assert_eq!(base.join("//cdn.test/a").unwrap().to_url(), "http://cdn.test/a");
     assert_eq!(base.join("").unwrap().to_url(), base.to_url());
 }
 
@@ -247,13 +206,7 @@ fn get_reuses_keep_alive_connection() {
 fn post_sends_body_content_length_and_custom_headers() {
     let server = LocalServer::start(|_head, body| simple_response("200 OK", &[], body));
     let client = Client::new();
-    let response = client
-        .send(
-            Request::post(server.url("/echo"), b"payload-data".to_vec())
-                .header("X-Custom", "abc")
-                .header("Content-Type", "application/octet-stream"),
-        )
-        .unwrap();
+    let response = client.send(Request::post(server.url("/echo"), b"payload-data".to_vec()).header("X-Custom", "abc").header("Content-Type", "application/octet-stream")).unwrap();
     assert_eq!(response.status, 200);
     assert_eq!(response.body, b"payload-data");
     let captured = server.captured.lock().unwrap();
@@ -269,13 +222,7 @@ fn json_response_can_be_deserialized() {
     struct Payload {
         answer: u32,
     }
-    let server = LocalServer::start(|_h, _b| {
-        simple_response(
-            "200 OK",
-            &[("Content-Type", "application/json")],
-            br#"{"answer":42}"#,
-        )
-    });
+    let server = LocalServer::start(|_h, _b| simple_response("200 OK", &[("Content-Type", "application/json")], br#"{"answer":42}"#));
     let client = Client::new();
     let response = client.get(&server.url("/json")).unwrap();
     let payload: Payload = response.json().unwrap();
@@ -286,9 +233,7 @@ fn json_response_can_be_deserialized() {
 
 #[test]
 fn chunked_response_is_decoded_and_connection_reused() {
-    let server = LocalServer::start(|_head, _body| {
-        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: 1\r\n\r\n".to_vec()
-    });
+    let server = LocalServer::start(|_head, _body| b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: 1\r\n\r\n".to_vec());
     let client = Client::new();
     let first = client.get(&server.url("/chunked")).unwrap();
     assert_eq!(first.body, b"hello world");
@@ -310,11 +255,7 @@ fn gzip_and_deflate_responses_are_decompressed() {
             return simple_response("200 OK", &[("Content-Encoding", "br")], body);
         }
         let is_deflate = head.starts_with("GET /deflate");
-        let algo = if is_deflate {
-            Compression::Deflate
-        } else {
-            Compression::Gzip
-        };
+        let algo = if is_deflate { Compression::Deflate } else { Compression::Gzip };
         let compressed = compress(&payload, algo, 6).unwrap();
         let encoding = if is_deflate { "deflate" } else { "gzip" };
         simple_response("200 OK", &[("Content-Encoding", encoding)], &compressed)
@@ -367,13 +308,8 @@ fn redirects_are_followed_and_relative_locations_resolved() {
 
 #[test]
 fn too_many_redirects_returns_error() {
-    let server = LocalServer::start(|_head, _body| {
-        simple_response("302 Found", &[("Location", "/loop")], b"")
-    });
-    let config = ClientConfig {
-        max_redirects: 2,
-        ..ClientConfig::default()
-    };
+    let server = LocalServer::start(|_head, _body| simple_response("302 Found", &[("Location", "/loop")], b""));
+    let config = ClientConfig { max_redirects: 2, ..ClientConfig::default() };
     let client = Client::with_config(config);
     let err = client.get(&server.url("/loop")).unwrap_err();
     assert!(matches!(err, Error::TooManyRedirects(_)), "{err:?}");
@@ -385,11 +321,7 @@ fn too_many_redirects_returns_error() {
 fn cache_respects_cache_control_headers() {
     let server = LocalServer::start(|head, _body| {
         if head.starts_with("GET /cached") {
-            simple_response(
-                "200 OK",
-                &[("Cache-Control", "public, max-age=60")],
-                b"cached-body",
-            )
+            simple_response("200 OK", &[("Cache-Control", "public, max-age=60")], b"cached-body")
         } else if head.starts_with("GET /nostore") {
             simple_response("200 OK", &[("Cache-Control", "no-store")], b"secret")
         } else {
@@ -461,15 +393,9 @@ fn concurrent_identical_gets_are_coalesced() {
         assert_eq!(resp.status, 200);
         assert_eq!(resp.body, b"slow-body");
     }
-    let non_leaders = responses
-        .iter()
-        .filter(|r| r.coalesced || r.from_cache)
-        .count();
+    let non_leaders = responses.iter().filter(|r| r.coalesced || r.from_cache).count();
     assert_eq!(non_leaders, 7);
-    let leaders = responses
-        .iter()
-        .filter(|r| !r.coalesced && !r.from_cache)
-        .count();
+    let leaders = responses.iter().filter(|r| !r.coalesced && !r.from_cache).count();
     assert_eq!(leaders, 1);
     let snap = client.metrics_snapshot();
     assert!(snap.counters["coalesced"] >= 1 || snap.counters["cache_hits"] >= 1);
@@ -477,9 +403,7 @@ fn concurrent_identical_gets_are_coalesced() {
 
 #[test]
 fn connection_close_response_is_not_reused() {
-    let server = LocalServer::start(|_head, _body| {
-        simple_response("200 OK", &[("Connection", "close")], b"bye")
-    });
+    let server = LocalServer::start(|_head, _body| simple_response("200 OK", &[("Connection", "close")], b"bye"));
     let client = Client::new();
     assert_eq!(client.get(&server.url("/")).unwrap().body, b"bye");
     let second = client.get(&server.url("/")).unwrap();
@@ -490,9 +414,7 @@ fn connection_close_response_is_not_reused() {
 
 #[test]
 fn stale_pooled_connection_is_retried_once() {
-    let server = LocalServer::start(|_head, _body| {
-        simple_response("200 OK", &[("X-Test-Close", "1")], b"alive")
-    });
+    let server = LocalServer::start(|_head, _body| simple_response("200 OK", &[("X-Test-Close", "1")], b"alive"));
     let client = Client::new();
     let url = server.url("/once");
     let first = client.get(&url).unwrap();
@@ -510,13 +432,7 @@ fn stale_pooled_connection_is_retried_once() {
 
 #[test]
 fn head_request_has_no_body_and_connection_stays_reusable() {
-    let server = LocalServer::start(|head, _body| {
-        if head.starts_with("HEAD ") {
-            b"HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n".to_vec()
-        } else {
-            simple_response("200 OK", &[], b"ok")
-        }
-    });
+    let server = LocalServer::start(|head, _body| if head.starts_with("HEAD ") { b"HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n".to_vec() } else { simple_response("200 OK", &[], b"ok") });
     let client = Client::new();
     let url = server.url("/resource");
     let head = client.head(&url).unwrap();
@@ -530,9 +446,7 @@ fn head_request_has_no_body_and_connection_stays_reusable() {
 
 #[test]
 fn close_delimited_body_is_read_until_eof() {
-    let server = LocalServer::start(|_head, _body| {
-        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nbody-until-eof".to_vec()
-    });
+    let server = LocalServer::start(|_head, _body| b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nbody-until-eof".to_vec());
     let client = Client::new();
     let response = client.get(&server.url("/")).unwrap();
     assert_eq!(response.body, b"body-until-eof");
@@ -543,17 +457,12 @@ fn close_delimited_body_is_read_until_eof() {
 
 #[test]
 fn max_body_bytes_is_enforced_for_content_length_and_chunked() {
-    let server = LocalServer::start(|head, _body| {
-        if head.starts_with("GET /big") {
-            simple_response("200 OK", &[], &[b'x'; 100])
-        } else {
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n64\r\n".to_vec()
-        }
-    });
-    let config = ClientConfig {
-        max_body_bytes: Some(10),
-        ..ClientConfig::default()
-    };
+    let server = LocalServer::start(
+        |head, _body| {
+            if head.starts_with("GET /big") { simple_response("200 OK", &[], &[b'x'; 100]) } else { b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n64\r\n".to_vec() }
+        },
+    );
+    let config = ClientConfig { max_body_bytes: Some(10), ..ClientConfig::default() };
     let client = Client::with_config(config);
     let err = client.get(&server.url("/big")).unwrap_err();
     assert_eq!(err, Error::ResponseTooLarge(10));
@@ -573,9 +482,7 @@ fn invalid_header_injection_is_rejected() {
 
 #[test]
 fn informational_responses_are_skipped() {
-    let server = LocalServer::start(|_head, _body| {
-        b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone".to_vec()
-    });
+    let server = LocalServer::start(|_head, _body| b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone".to_vec());
     let client = Client::new();
     let response = client.get(&server.url("/")).unwrap();
     assert_eq!(response.status, 200);
@@ -645,10 +552,7 @@ fn adaptive_concurrency_limits_parallel_requests() {
 #[test]
 fn adaptive_concurrency_can_be_disabled() {
     let server = LocalServer::start(|_head, _b| simple_response("200 OK", &[], b"ok"));
-    let config = ClientConfig {
-        adaptive_window: None,
-        ..ClientConfig::default()
-    };
+    let config = ClientConfig { adaptive_window: None, ..ClientConfig::default() };
     let client = Client::with_config(config);
     assert!(client.limiter().is_none());
     assert!(client.window_stats().is_none());

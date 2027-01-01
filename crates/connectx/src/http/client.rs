@@ -88,36 +88,15 @@ impl Client {
         let default_ttl = config.default_cache_ttl.unwrap_or(Duration::ZERO);
         let cache = TtlCache::new(config.cache_capacity, default_ttl);
         let metrics = Metrics::new();
-        for name in [
-            "requests",
-            "responses",
-            "errors",
-            "cache_hits",
-            "cache_misses",
-            "coalesced",
-            "pool_hits",
-            "pool_misses",
-            "bytes_sent",
-            "bytes_received",
-        ] {
+        for name in ["requests", "responses", "errors", "cache_hits", "cache_misses", "coalesced", "pool_hits", "pool_misses", "bytes_sent", "bytes_received"] {
             metrics.counter(name);
         }
         for name in ["request_ms", "checkout_ms", "adaptive_window"] {
             metrics.histogram(name);
         }
 
-        let limiter = config
-            .adaptive_window
-            .clone()
-            .and_then(|cfg| AdaptiveLimiter::new(cfg).ok());
-        Self {
-            config,
-            pool,
-            coalescer: Coalescer::new(),
-            cache,
-            metrics,
-            limiter,
-        }
+        let limiter = config.adaptive_window.clone().and_then(|cfg| AdaptiveLimiter::new(cfg).ok());
+        Self { config, pool, coalescer: Coalescer::new(), cache, metrics, limiter }
     }
 
     pub fn limiter(&self) -> Option<&AdaptiveLimiter> {
@@ -181,11 +160,7 @@ impl Client {
     fn send_inner(&self, request: Request) -> Result<Response> {
         let parsed = HttpUrl::parse(&request.url)?;
         let cacheable = request.method == Method::Get && !has_private_headers(&request);
-        let cache_key = if cacheable {
-            Some(format!("GET {}", parsed.to_url()))
-        } else {
-            None
-        };
+        let cache_key = if cacheable { Some(format!("GET {}", parsed.to_url())) } else { None };
 
         if let Some(key) = &cache_key {
             if let Some(mut cached) = self.cache.get(key) {
@@ -198,16 +173,11 @@ impl Client {
             self.metrics.counter("cache_misses").inc();
         }
 
-        let normalized = Request {
-            url: parsed.to_url(),
-            ..request
-        };
+        let normalized = Request { url: parsed.to_url(), ..request };
 
         if cacheable && self.config.coalesce {
             let key = cache_key.expect("cacheable GET 一定有 cache key");
-            let outcome = self
-                .coalescer
-                .execute(key.clone(), || self.execute_with_redirects(&normalized))?;
+            let outcome = self.coalescer.execute(key.clone(), || self.execute_with_redirects(&normalized))?;
             let mut response = outcome.value;
             if outcome.shared {
                 response.coalesced = true;
@@ -232,26 +202,20 @@ impl Client {
         if ttl.is_zero() {
             return;
         }
-        self.cache
-            .put_with_ttl(key.to_string(), response.clone(), ttl);
+        self.cache.put_with_ttl(key.to_string(), response.clone(), ttl);
     }
 
     fn cache_ttl(&self, response: &Response) -> Option<Duration> {
         if let Some(cc) = response.header("cache-control") {
             let lower = cc.to_ascii_lowercase();
-            if lower.contains("no-store") || lower.contains("private") || lower.contains("no-cache")
-            {
+            if lower.contains("no-store") || lower.contains("private") || lower.contains("no-cache") {
                 return None;
             }
             for part in lower.split(',') {
                 let part = part.trim();
                 if let Some(value) = part.strip_prefix("max-age=") {
                     let secs: u64 = value.trim().trim_matches('"').parse().ok()?;
-                    return if secs == 0 {
-                        None
-                    } else {
-                        Some(Duration::from_secs(secs))
-                    };
+                    return if secs == 0 { None } else { Some(Duration::from_secs(secs)) };
                 }
             }
         }
@@ -268,24 +232,14 @@ impl Client {
                 && let Some(location) = response.header("location").map(|s| s.to_string())
             {
                 if redirects >= self.config.max_redirects {
-                    return Err(Error::TooManyRedirects(format!(
-                        "重定向次数超过上限 {}",
-                        self.config.max_redirects
-                    )));
+                    return Err(Error::TooManyRedirects(format!("重定向次数超过上限 {}", self.config.max_redirects)));
                 }
                 let next = url.join(&location)?;
-                let switch_to_get = response.status == 303
-                    || ((response.status == 301 || response.status == 302)
-                        && current.method == Method::Post);
+                let switch_to_get = response.status == 303 || ((response.status == 301 || response.status == 302) && current.method == Method::Post);
                 if switch_to_get {
                     current.method = Method::Get;
                     current.body = None;
-                    current.headers.retain(|(k, _)| {
-                        !matches!(
-                            k.to_ascii_lowercase().as_str(),
-                            "content-length" | "content-type" | "transfer-encoding"
-                        )
-                    });
+                    current.headers.retain(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "content-length" | "content-type" | "transfer-encoding"));
                 }
                 current.url = next.to_url();
                 url = next;
@@ -311,19 +265,14 @@ impl Client {
             Err(error) if is_network_failure(error) => {
                 let timed_out = match error {
                     Error::Timeout(_) => true,
-                    Error::Io { kind, .. } => matches!(
-                        *kind,
-                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                    ),
+                    Error::Io { kind, .. } => matches!(*kind, std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock),
                     _ => false,
                 };
                 limiter.record_failure(timed_out);
             }
             Err(_) => {}
         }
-        self.metrics
-            .histogram("adaptive_window")
-            .record(limiter.window() as f64);
+        self.metrics.histogram("adaptive_window").record(limiter.window() as f64);
         drop(permit);
         result
     }
@@ -336,9 +285,7 @@ impl Client {
         for attempt in 0..2 {
             let checkout_started = Instant::now();
             let mut pooled = self.pool.checkout(url.scheme, &url.host, url.port)?;
-            self.metrics
-                .histogram("checkout_ms")
-                .record(checkout_started.elapsed().as_secs_f64() * 1000.0);
+            self.metrics.histogram("checkout_ms").record(checkout_started.elapsed().as_secs_f64() * 1000.0);
             let reused = pooled.reused();
             if reused {
                 self.metrics.counter("pool_hits").inc();
@@ -352,8 +299,7 @@ impl Client {
                     return Ok(response);
                 }
                 Err(error) => {
-                    let should_retry =
-                        attempt == 0 && reused && retryable && error.is_stale_connection();
+                    let should_retry = attempt == 0 && reused && retryable && error.is_stale_connection();
                     last_error = Some(error);
                     if !should_retry {
                         break;
@@ -364,13 +310,7 @@ impl Client {
         Err(last_error.unwrap_or_else(|| Error::Other("请求失败".into())))
     }
 
-    fn perform(
-        &self,
-        pooled: &mut PooledConnection,
-        request: &Request,
-        url: &HttpUrl,
-        timeout: Duration,
-    ) -> Result<Response> {
+    fn perform(&self, pooled: &mut PooledConnection, request: &Request, url: &HttpUrl, timeout: Duration) -> Result<Response> {
         pooled.set_read_timeout(Some(timeout))?;
         pooled.set_write_timeout(Some(timeout))?;
         let started = Instant::now();
@@ -390,29 +330,16 @@ impl Client {
             }
         };
 
-        let has_close = header_tokens(&head.headers, "connection")
-            .iter()
-            .any(|t| t == "close");
-        let has_keep_alive = header_tokens(&head.headers, "connection")
-            .iter()
-            .any(|t| t == "keep-alive");
-        let mut keep_alive = if head.version == "HTTP/1.1" {
-            !has_close
-        } else {
-            has_keep_alive && !has_close
-        };
+        let has_close = header_tokens(&head.headers, "connection").iter().any(|t| t == "close");
+        let has_keep_alive = header_tokens(&head.headers, "connection").iter().any(|t| t == "keep-alive");
+        let mut keep_alive = if head.version == "HTTP/1.1" { !has_close } else { has_keep_alive && !has_close };
 
-        let bodyless = request.method == Method::Head
-            || (100..200).contains(&head.status)
-            || head.status == 204
-            || head.status == 304;
+        let bodyless = request.method == Method::Head || (100..200).contains(&head.status) || head.status == 204 || head.status == 304;
 
         let mut body = Vec::new();
         let mut received_bytes = 0u64;
         if !bodyless {
-            let chunked = head.headers.iter().any(|(k, v)| {
-                k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked")
-            });
+            let chunked = head.headers.iter().any(|(k, v)| k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked"));
             if chunked {
                 match read_chunked_body(pooled, self.config.max_body_bytes) {
                     Ok(b) => {
@@ -468,20 +395,11 @@ impl Client {
             && !body.is_empty()
             && let Some(encoding) = header_value(&head.headers, "content-encoding")
         {
-            let encodings: Vec<&str> = encoding
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("identity"))
-                .collect();
-            if !encodings.is_empty()
-                && encodings
-                    .iter()
-                    .all(|e| Compression::from_content_encoding(e).is_some())
-            {
+            let encodings: Vec<&str> = encoding.split(',').map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("identity")).collect();
+            if !encodings.is_empty() && encodings.iter().all(|e| Compression::from_content_encoding(e).is_some()) {
                 let mut decoded = body;
                 for name in encodings.iter().rev() {
-                    let algo =
-                        Compression::from_content_encoding(name).expect("上面已校验所有编码可识别");
+                    let algo = Compression::from_content_encoding(name).expect("上面已校验所有编码可识别");
                     decoded = decompress(&decoded, algo)?;
                 }
                 body = decoded;
@@ -493,26 +411,11 @@ impl Client {
         self.metrics.histogram("request_ms").record(elapsed_ms);
         self.metrics.counter("bytes_received").add(received_bytes);
 
-        Ok(Response {
-            status: head.status,
-            headers: head.headers,
-            body,
-            final_url: url.to_url(),
-            from_cache: false,
-            coalesced: false,
-            reused_connection: pooled.reused(),
-            compressed,
-            elapsed_ms,
-        })
+        Ok(Response { status: head.status, headers: head.headers, body, final_url: url.to_url(), from_cache: false, coalesced: false, reused_connection: pooled.reused(), compressed, elapsed_ms })
     }
 
     fn encode_request(&self, request: &Request, url: &HttpUrl) -> Result<Vec<u8>> {
-        let has_header = |name: &str| {
-            request
-                .headers
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case(name))
-        };
+        let has_header = |name: &str| request.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name));
         let mut head = String::with_capacity(256);
         head.push_str(request.method.as_str());
         head.push(' ');
@@ -526,20 +429,14 @@ impl Client {
             head.push_str(&format!("User-Agent: {}\r\n", self.config.user_agent));
         }
         if self.config.enable_compression && !has_header("accept-encoding") {
-            head.push_str(&format!(
-                "Accept-Encoding: {}\r\n",
-                Compression::accept_encoding_value()
-            ));
+            head.push_str(&format!("Accept-Encoding: {}\r\n", Compression::accept_encoding_value()));
         }
         if !has_header("connection") {
             head.push_str("Connection: keep-alive\r\n");
         }
         let body_present = request.body.is_some() || request.method.has_body_by_default();
         if body_present && !has_header("content-length") && !has_header("transfer-encoding") {
-            head.push_str(&format!(
-                "Content-Length: {}\r\n",
-                request.body.as_ref().map_or(0, Vec::len)
-            ));
+            head.push_str(&format!("Content-Length: {}\r\n", request.body.as_ref().map_or(0, Vec::len)));
         }
         for (name, value) in &request.headers {
             if name.is_empty() || name.contains(['\r', '\n', ':']) || value.contains(['\r', '\n']) {
@@ -571,10 +468,7 @@ fn is_redirect_status(status: u16) -> bool {
 }
 
 fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(k, _)| k == name)
-        .map(|(_, v)| v.as_str())
+    headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
 fn header_tokens(headers: &[(String, String)], name: &str) -> Vec<String> {
@@ -593,8 +487,5 @@ fn header_tokens(headers: &[(String, String)], name: &str) -> Vec<String> {
 }
 
 fn is_network_failure(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::Io { .. } | Error::Timeout(_) | Error::Pool(_) | Error::Tls(_) | Error::Hive(_)
-    )
+    matches!(error, Error::Io { .. } | Error::Timeout(_) | Error::Pool(_) | Error::Tls(_) | Error::Hive(_))
 }

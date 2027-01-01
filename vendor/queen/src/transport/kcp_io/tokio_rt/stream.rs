@@ -22,66 +22,30 @@ pub struct KcpStream {
 }
 
 impl KcpStream {
-    pub async fn connect<A: tokio::net::ToSocketAddrs>(
-        addr: A,
-        config: KcpSessionConfig,
-    ) -> KcpTokioResult<Self> {
+    pub async fn connect<A: tokio::net::ToSocketAddrs>(addr: A, config: KcpSessionConfig) -> KcpTokioResult<Self> {
         Self::connect_with_conv(addr, config, rand_conv()).await
     }
 
-    pub async fn connect_with_conv<A: tokio::net::ToSocketAddrs>(
-        addr: A,
-        config: KcpSessionConfig,
-        conv: u32,
-    ) -> KcpTokioResult<Self> {
-        let remote_addr = tokio::net::lookup_host(addr).await?.next().ok_or_else(|| {
-            KcpTokioError::ConnectionFailed("could not resolve address".to_string())
-        })?;
-        let local_addr = if remote_addr.is_ipv4() {
-            "0.0.0.0:0"
-        } else {
-            "[::]:0"
-        };
+    pub async fn connect_with_conv<A: tokio::net::ToSocketAddrs>(addr: A, config: KcpSessionConfig, conv: u32) -> KcpTokioResult<Self> {
+        let remote_addr = tokio::net::lookup_host(addr).await?.next().ok_or_else(|| KcpTokioError::ConnectionFailed("could not resolve address".to_string()))?;
+        let local_addr = if remote_addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let (socket, send_socket) = bind_udp_socket_pair(local_addr).await?;
         let transport = Arc::new(KcpUdpTransport::new(send_socket));
         let recv_buf_size = config.recv_buf_size;
         let session = KcpSession::new(conv, socket, transport, remote_addr, config)?;
-        Ok(Self {
-            session,
-            read_buf: vec![0u8; recv_buf_size],
-            read_pos: 0,
-            read_len: 0,
-        })
+        Ok(Self { session, read_buf: vec![0u8; recv_buf_size], read_pos: 0, read_len: 0 })
     }
 
-    pub async fn connect_with_transport<A: tokio::net::ToSocketAddrs>(
-        addr: A,
-        config: KcpSessionConfig,
-        transport: Arc<dyn KcpTransport>,
-        socket: Arc<UdpSocket>,
-        conv: u32,
-    ) -> KcpTokioResult<Self> {
-        let remote_addr = tokio::net::lookup_host(addr).await?.next().ok_or_else(|| {
-            KcpTokioError::ConnectionFailed("could not resolve address".to_string())
-        })?;
+    pub async fn connect_with_transport<A: tokio::net::ToSocketAddrs>(addr: A, config: KcpSessionConfig, transport: Arc<dyn KcpTransport>, socket: Arc<UdpSocket>, conv: u32) -> KcpTokioResult<Self> {
+        let remote_addr = tokio::net::lookup_host(addr).await?.next().ok_or_else(|| KcpTokioError::ConnectionFailed("could not resolve address".to_string()))?;
         let recv_buf_size = config.recv_buf_size;
         let session = KcpSession::new(conv, socket, transport, remote_addr, config)?;
-        Ok(Self {
-            session,
-            read_buf: vec![0u8; recv_buf_size],
-            read_pos: 0,
-            read_len: 0,
-        })
+        Ok(Self { session, read_buf: vec![0u8; recv_buf_size], read_pos: 0, read_len: 0 })
     }
 
     pub(crate) fn from_session(session: KcpSession) -> Self {
         let recv_buf_size = session.config().recv_buf_size;
-        Self {
-            session,
-            read_buf: vec![0u8; recv_buf_size],
-            read_pos: 0,
-            read_len: 0,
-        }
+        Self { session, read_buf: vec![0u8; recv_buf_size], read_pos: 0, read_len: 0 }
     }
 
     pub fn conv(&self) -> u32 {
@@ -122,11 +86,7 @@ impl KcpStream {
 }
 
 impl AsyncRead for KcpStream {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
 
         if this.read_pos < this.read_len {
@@ -153,10 +113,7 @@ impl AsyncRead for KcpStream {
             Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
             Err(KcpTokioError::Closed) => return Poll::Ready(Ok(())),
             Err(KcpTokioError::Timeout) => {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "KCP session timed out",
-                )));
+                return Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "KCP session timed out")));
             }
             Err(KcpTokioError::Io(e)) => return Poll::Ready(Err(e)),
             Err(e) => return Poll::Ready(Err(io::Error::other(e.to_string()))),
@@ -169,10 +126,7 @@ impl AsyncRead for KcpStream {
             Poll::Ready(Ok(addr)) => {
                 let n = read_buf.filled().len();
                 if addr == this.session.remote_addr()
-                    && let Some(processed) = this
-                        .session
-                        .transport()
-                        .process_incoming(&udp_buf[..n], addr)
+                    && let Some(processed) = this.session.transport().process_incoming(&udp_buf[..n], addr)
                 {
                     this.session.input(&processed).ok();
                 }
@@ -187,9 +141,7 @@ impl AsyncRead for KcpStream {
                         }
                         Poll::Ready(Ok(()))
                     }
-                    Err(KcpTokioError::Kcp(
-                        crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                    )) => {
+                    Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {
                         cx.waker().wake_by_ref();
                         Poll::Pending
                     }
@@ -208,17 +160,10 @@ impl AsyncRead for KcpStream {
 }
 
 impl AsyncWrite for KcpStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
+    fn poll_write(mut self: Pin<&mut Self>, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         match self.session.send(buf) {
             Ok(n) => Poll::Ready(Ok(n)),
-            Err(KcpTokioError::Closed) => Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "KCP session closed",
-            ))),
+            Err(KcpTokioError::Closed) => Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "KCP session closed"))),
             Err(KcpTokioError::Io(e)) => Poll::Ready(Err(e)),
             Err(e) => Poll::Ready(Err(io::Error::other(e.to_string()))),
         }
@@ -237,10 +182,7 @@ impl AsyncWrite for KcpStream {
 
 fn rand_conv() -> u32 {
     use std::time::SystemTime;
-    let seed = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
     ((seed ^ (seed >> 16) ^ (seed >> 32)) & 0xFFFFFFFF) as u32
 }
 
@@ -311,9 +253,7 @@ impl OwnedReadHalf {
                 let mut session = self.session.lock().await;
                 match session.try_recv_auto() {
                     Ok(data) => return Ok(data),
-                    Err(KcpTokioError::Kcp(
-                        crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                    )) => {}
+                    Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
                     Err(e) => return Err(e),
                 }
                 if session.is_timed_out() {
@@ -335,9 +275,7 @@ impl OwnedReadHalf {
                 let mut session = self.session.lock().await;
                 match session.try_recv(buf) {
                     Ok(n) => return Ok(n),
-                    Err(KcpTokioError::Kcp(
-                        crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                    )) => {}
+                    Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
                     Err(e) => return Err(e),
                 }
                 if session.is_timed_out() {
@@ -411,11 +349,7 @@ impl OwnedReadHalf {
 }
 
 impl AsyncRead for OwnedReadHalf {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
 
         if this.read_pos < this.read_len {
@@ -441,15 +375,10 @@ impl AsyncRead for OwnedReadHalf {
                         }
                         return Poll::Ready(Ok(()));
                     }
-                    Err(KcpTokioError::Kcp(
-                        crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                    )) => {}
+                    Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
                     Err(KcpTokioError::Closed) => return Poll::Ready(Ok(())),
                     Err(KcpTokioError::Timeout) => {
-                        return Poll::Ready(Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "KCP session timed out",
-                        )));
+                        return Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "KCP session timed out")));
                     }
                     Err(e) => return Poll::Ready(Err(io::Error::other(e.to_string()))),
                 }
@@ -483,9 +412,7 @@ impl AsyncRead for OwnedReadHalf {
                                 }
                                 return Poll::Ready(Ok(()));
                             }
-                            Err(KcpTokioError::Kcp(
-                                crate::transport::kcp_io::core::KcpError::RecvWouldBlock,
-                            )) => {}
+                            Err(KcpTokioError::Kcp(crate::transport::kcp_io::core::KcpError::RecvWouldBlock)) => {}
                             Err(KcpTokioError::Closed) => return Poll::Ready(Ok(())),
                             Err(e) => return Poll::Ready(Err(io::Error::other(e.to_string()))),
                         }
@@ -527,20 +454,13 @@ impl OwnedWriteHalf {
 }
 
 impl AsyncWrite for OwnedWriteHalf {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let mut lock_fut = std::pin::pin!(this.session.lock());
         match lock_fut.as_mut().poll(cx) {
             Poll::Ready(mut session) => match session.send(buf) {
                 Ok(n) => Poll::Ready(Ok(n)),
-                Err(KcpTokioError::Closed) => Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "KCP session closed",
-                ))),
+                Err(KcpTokioError::Closed) => Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "KCP session closed"))),
                 Err(KcpTokioError::Io(e)) => Poll::Ready(Err(e)),
                 Err(e) => Poll::Ready(Err(io::Error::other(e.to_string()))),
             },

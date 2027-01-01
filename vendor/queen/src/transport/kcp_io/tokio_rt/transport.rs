@@ -15,9 +15,7 @@ pub trait KcpTransport: Send + Sync + 'static {
     }
 }
 
-pub async fn bind_udp_socket_pair<A: tokio::net::ToSocketAddrs>(
-    addr: A,
-) -> super::error::KcpTokioResult<(Arc<UdpSocket>, Arc<std::net::UdpSocket>)> {
+pub async fn bind_udp_socket_pair<A: tokio::net::ToSocketAddrs>(addr: A) -> super::error::KcpTokioResult<(Arc<UdpSocket>, Arc<std::net::UdpSocket>)> {
     use super::error::KcpTokioError;
 
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host(addr).await?.collect();
@@ -67,14 +65,8 @@ impl KcpTransport for KcpUdpTransport {
             }
 
             Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => {
-                log::debug!(
-                    "KcpUdpTransport: send reset by peer, KCP will retransmit: {}",
-                    e
-                );
-                Err(io::Error::new(
-                    io::ErrorKind::ConnectionReset,
-                    e.to_string(),
-                ))
+                log::debug!("KcpUdpTransport: send reset by peer, KCP will retransmit: {}", e);
+                Err(io::Error::new(io::ErrorKind::ConnectionReset, e.to_string()))
             }
             Err(e) => Err(e),
         }

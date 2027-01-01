@@ -22,12 +22,7 @@ impl AdaptivePacer {
         let pacing_rate = controller.pacing_rate().max(1.0);
         let burst = (pacing_rate * burst_ratio).max(min_burst);
         let pacer = SharedPacer::new(pacing_rate, burst)?;
-        Ok(Self {
-            controller: Mutex::new(controller),
-            pacer,
-            burst_ratio,
-            min_burst,
-        })
+        Ok(Self { controller: Mutex::new(controller), pacer, burst_ratio, min_burst })
     }
 
     pub fn on_sample(&self, sample: DeliverySample) -> Result<f64> {
@@ -54,24 +49,15 @@ impl AdaptivePacer {
     }
 
     pub fn rate(&self) -> f64 {
-        self.controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .rate()
+        self.controller.lock().unwrap_or_else(|e| e.into_inner()).rate()
     }
 
     pub fn pacing_rate(&self) -> f64 {
-        self.controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pacing_rate()
+        self.controller.lock().unwrap_or_else(|e| e.into_inner()).pacing_rate()
     }
 
     pub fn state(&self) -> ControlState {
-        self.controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .state()
+        self.controller.lock().unwrap_or_else(|e| e.into_inner()).state()
     }
 
     pub fn pacer(&self) -> &SharedPacer {
@@ -98,24 +84,18 @@ mod tests {
 
         let t0 = Instant::now();
 
-        let rate = pacer
-            .on_sample_at(DeliverySample::new(200_000, ms(100), ms(10)), t0)
-            .unwrap();
+        let rate = pacer.on_sample_at(DeliverySample::new(200_000, ms(100), ms(10)), t0).unwrap();
         assert!(rate > initial_pacing * 2.0, "{rate} vs {initial_pacing}");
         assert!((pacer.pacer().rate() - rate).abs() < 1.0);
         assert!((pacer.rate() * 1.8 - rate).abs() < 1.0);
         assert_eq!(pacer.state(), ControlState::Startup);
 
-        let _ = pacer
-            .on_sample_at(DeliverySample::new(200_000, ms(100), ms(10)), t0 + ms(20))
-            .unwrap();
+        let _ = pacer.on_sample_at(DeliverySample::new(200_000, ms(100), ms(10)), t0 + ms(20)).unwrap();
         assert_eq!(pacer.state(), ControlState::Steady);
         assert!((pacer.pacer().rate() - pacer.rate()).abs() < 1.0);
 
         let before = pacer.rate();
-        let after = pacer
-            .on_sample_at(DeliverySample::loss_signal(ms(10)), t0 + ms(30))
-            .unwrap();
+        let after = pacer.on_sample_at(DeliverySample::loss_signal(ms(10)), t0 + ms(30)).unwrap();
         assert!((after - before * 0.7).abs() < 1.0);
     }
 

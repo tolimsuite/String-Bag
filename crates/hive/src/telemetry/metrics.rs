@@ -50,13 +50,7 @@ pub struct Histogram {
 impl Histogram {
     pub fn new(max_samples: usize) -> Self {
         let max_samples = max_samples.max(1);
-        Self {
-            max_samples,
-            inner: Mutex::new(HistogramInner {
-                samples: VecDeque::with_capacity(max_samples.min(DEFAULT_HISTOGRAM_SAMPLES)),
-                total: 0,
-            }),
-        }
+        Self { max_samples, inner: Mutex::new(HistogramInner { samples: VecDeque::with_capacity(max_samples.min(DEFAULT_HISTOGRAM_SAMPLES)), total: 0 }) }
     }
 
     pub fn record(&self, value: f64) {
@@ -76,20 +70,13 @@ impl Histogram {
     }
 
     pub fn sample_len(&self) -> usize {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .samples
-            .len()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).samples.len()
     }
 
     pub fn snapshot(&self) -> HistogramSnapshot {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let samples: Vec<f64> = guard.samples.iter().copied().collect();
-        HistogramSnapshot {
-            total: guard.total,
-            summary: LatencySummary::from_samples(&samples),
-        }
+        HistogramSnapshot { total: guard.total, summary: LatencySummary::from_samples(&samples) }
     }
 
     pub fn reset(&self) {
@@ -124,10 +111,7 @@ impl Metrics {
 
     pub fn counter(&self, name: &str) -> Arc<Counter> {
         let mut guard = self.counters.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .entry(name.to_string())
-            .or_insert_with(|| Arc::new(Counter::new()))
-            .clone()
+        guard.entry(name.to_string()).or_insert_with(|| Arc::new(Counter::new())).clone()
     }
 
     pub fn histogram(&self, name: &str) -> Arc<Histogram> {
@@ -136,10 +120,7 @@ impl Metrics {
 
     pub fn histogram_with_capacity(&self, name: &str, max_samples: usize) -> Arc<Histogram> {
         let mut guard = self.histograms.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .entry(name.to_string())
-            .or_insert_with(|| Arc::new(Histogram::new(max_samples)))
-            .clone()
+        guard.entry(name.to_string()).or_insert_with(|| Arc::new(Histogram::new(max_samples))).clone()
     }
 
     pub fn snapshot(&self) -> MetricsSnapshot {
@@ -157,10 +138,7 @@ impl Metrics {
                 histograms.insert(name.clone(), hist.snapshot());
             }
         }
-        MetricsSnapshot {
-            counters,
-            histograms,
-        }
+        MetricsSnapshot { counters, histograms }
     }
 
     pub fn reset(&self) {

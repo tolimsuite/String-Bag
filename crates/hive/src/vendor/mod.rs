@@ -3,14 +3,11 @@ pub mod queen;
 pub mod trochilus;
 
 pub use nest::{
-    kcp_impl_version as nest_kcp_impl_version, msquic_impl_version as nest_msquic_impl_version,
-    msquic_self_test as nest_msquic_self_test, msquic_toeplitz_hash as nest_msquic_toeplitz_hash,
-    netfast_hash as nest_netfast_hash, netfast_impl_version as nest_netfast_impl_version,
-    netfast_self_test as nest_netfast_self_test, version as nest_version,
+    kcp_impl_version as nest_kcp_impl_version, msquic_impl_version as nest_msquic_impl_version, msquic_self_test as nest_msquic_self_test, msquic_toeplitz_hash as nest_msquic_toeplitz_hash,
+    netfast_hash as nest_netfast_hash, netfast_impl_version as nest_netfast_impl_version, netfast_self_test as nest_netfast_self_test, version as nest_version,
 };
 pub use trochilus::{
-    brynet_version as trochilus_brynet_version, loopback_echo as trochilus_loopback_echo,
-    version as trochilus_version, xtcp_self_test as trochilus_xtcp_self_test,
+    brynet_version as trochilus_brynet_version, loopback_echo as trochilus_loopback_echo, version as trochilus_version, xtcp_self_test as trochilus_xtcp_self_test,
     xtcp_version as trochilus_xtcp_version,
 };
 

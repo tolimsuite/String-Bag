@@ -37,12 +37,7 @@ impl Spool {
     }
 
     pub(crate) fn with_max_bytes(config_dir: &Path, max_bytes: u64) -> Self {
-        Self {
-            root: config_dir.join("spool"),
-            max_bytes,
-            sequence: AtomicU64::new(0),
-            guard: Mutex::new(()),
-        }
+        Self { root: config_dir.join("spool"), max_bytes, sequence: AtomicU64::new(0), guard: Mutex::new(()) }
     }
 
     fn lock(&self) -> MutexGuard<'_, ()> {
@@ -73,40 +68,24 @@ impl Spool {
         for event in events {
             let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
             let safe_id = sanitize_component(&event.event_id);
-            let name = format!(
-                "evt-{:020}-{:010}-{safe_id}.json",
-                unix_millis_now(),
-                sequence
-            );
-            let bytes = serde_json::to_vec(event)
-                .map_err(|error| EndpointError::Storage(format!("encode event: {error}")))?;
+            let name = format!("evt-{:020}-{:010}-{safe_id}.json", unix_millis_now(), sequence);
+            let bytes = serde_json::to_vec(event).map_err(|error| EndpointError::Storage(format!("encode event: {error}")))?;
             atomic_write(&events_dir.join(name), &bytes)?;
         }
         self.enforce_budget_locked()
     }
 
-    pub(crate) fn create_event_batch(
-        &self,
-        limit: usize,
-    ) -> Result<Option<PendingBatch>, EndpointError> {
+    pub(crate) fn create_event_batch(&self, limit: usize) -> Result<Option<PendingBatch>, EndpointError> {
         let limit = limit.clamp(1, MAX_EVENT_BATCH_EVENTS);
         let _guard = self.lock();
         let events_dir = self.events_dir();
         ensure_dir(&events_dir)?;
 
         let entries = list_entries(&events_dir)?;
-        for (_, path) in entries
-            .iter()
-            .filter(|(name, _)| name.starts_with("batch-") && name.ends_with(".json"))
-        {
+        for (_, path) in entries.iter().filter(|(name, _)| name.starts_with("batch-") && name.ends_with(".json")) {
             match read_event_batch(path) {
-                Ok(batch)
-                    if !batch.events.is_empty() && batch.events.len() <= MAX_EVENT_BATCH_EVENTS =>
-                {
-                    return Ok(Some(PendingBatch {
-                        path: path.clone(),
-                        batch,
-                    }));
+                Ok(batch) if !batch.events.is_empty() && batch.events.len() <= MAX_EVENT_BATCH_EVENTS => {
+                    return Ok(Some(PendingBatch { path: path.clone(), batch }));
                 }
                 _ => {
                     self.quarantine_file_locked(path)?;
@@ -115,10 +94,7 @@ impl Spool {
         }
 
         let mut event_files: Vec<(PathBuf, EndpointEvent)> = Vec::new();
-        for (_, path) in entries
-            .iter()
-            .filter(|(name, _)| name.starts_with("evt-") && name.ends_with(".json"))
-        {
+        for (_, path) in entries.iter().filter(|(name, _)| name.starts_with("evt-") && name.ends_with(".json")) {
             if event_files.len() >= limit {
                 break;
             }
@@ -141,38 +117,24 @@ impl Spool {
             return Ok(None);
         }
 
-        let batch = EventBatch {
-            events: event_files.iter().map(|(_, event)| event.clone()).collect(),
-        };
+        let batch = EventBatch { events: event_files.iter().map(|(_, event)| event.clone()).collect() };
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let first_timestamp = event_files
-            .first()
-            .and_then(|(path, _)| path.file_name())
-            .and_then(|name| name.to_str())
-            .map(parse_timestamp)
-            .filter(|timestamp| *timestamp > 0)
-            .unwrap_or_else(unix_millis_now);
+        let first_timestamp =
+            event_files.first().and_then(|(path, _)| path.file_name()).and_then(|name| name.to_str()).map(parse_timestamp).filter(|timestamp| *timestamp > 0).unwrap_or_else(unix_millis_now);
         let batch_name = format!("batch-{first_timestamp:020}-{sequence:010}.json");
         let batch_path = events_dir.join(batch_name);
-        let bytes = serde_json::to_vec(&batch)
-            .map_err(|error| EndpointError::Storage(format!("encode event batch: {error}")))?;
+        let bytes = serde_json::to_vec(&batch).map_err(|error| EndpointError::Storage(format!("encode event batch: {error}")))?;
         atomic_write(&batch_path, &bytes)?;
         for (path, _) in &event_files {
             match fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
-                    return Err(EndpointError::Storage(format!(
-                        "remove spooled event {}: {error}",
-                        path.display()
-                    )));
+                    return Err(EndpointError::Storage(format!("remove spooled event {}: {error}", path.display())));
                 }
             }
         }
-        Ok(Some(PendingBatch {
-            path: batch_path,
-            batch,
-        }))
+        Ok(Some(PendingBatch { path: batch_path, batch }))
     }
 
     pub(crate) fn remove_batch(&self, path: &Path) -> Result<(), EndpointError> {
@@ -185,11 +147,7 @@ impl Spool {
         self.quarantine_file_locked(path)
     }
 
-    pub(crate) fn persist_screenshot(
-        &self,
-        meta: &ScreenshotRecord,
-        bytes: &[u8],
-    ) -> Result<(), EndpointError> {
+    pub(crate) fn persist_screenshot(&self, meta: &ScreenshotRecord, bytes: &[u8]) -> Result<(), EndpointError> {
         let _guard = self.lock();
         let screenshots_dir = self.screenshots_dir();
         ensure_dir(&screenshots_dir)?;
@@ -201,9 +159,7 @@ impl Spool {
         atomic_write(&bin_path, bytes)?;
         let mut stored = meta.clone();
         stored.data_base64 = None;
-        let encoded = serde_json::to_vec(&stored).map_err(|error| {
-            EndpointError::Storage(format!("encode screenshot metadata: {error}"))
-        })?;
+        let encoded = serde_json::to_vec(&stored).map_err(|error| EndpointError::Storage(format!("encode screenshot metadata: {error}")))?;
         if let Err(error) = atomic_write(&meta_path, &encoded) {
             let _ = fs::remove_file(&bin_path);
             return Err(error);
@@ -216,18 +172,12 @@ impl Spool {
         let screenshots_dir = self.screenshots_dir();
         ensure_dir(&screenshots_dir)?;
         let entries = list_entries(&screenshots_dir)?;
-        for (_, meta_path) in entries
-            .iter()
-            .filter(|(name, _)| name.starts_with("shot-") && name.ends_with(".json"))
-        {
+        for (_, meta_path) in entries.iter().filter(|(name, _)| name.starts_with("shot-") && name.ends_with(".json")) {
             let bytes = match fs::read(meta_path) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => {
-                    return Err(EndpointError::Storage(format!(
-                        "read screenshot metadata {}: {error}",
-                        meta_path.display()
-                    )));
+                    return Err(EndpointError::Storage(format!("read screenshot metadata {}: {error}", meta_path.display())));
                 }
             };
             let mut meta: ScreenshotRecord = match serde_json::from_slice(&bytes) {
@@ -243,25 +193,13 @@ impl Spool {
                 self.quarantine_screenshot_files_locked(meta_path)?;
                 continue;
             }
-            return Ok(Some(PendingScreenshot {
-                meta_path: meta_path.clone(),
-                bin_path,
-                meta,
-            }));
+            return Ok(Some(PendingScreenshot { meta_path: meta_path.clone(), bin_path, meta }));
         }
         Ok(None)
     }
 
-    pub(crate) fn read_screenshot_bytes(
-        &self,
-        item: &PendingScreenshot,
-    ) -> Result<Vec<u8>, EndpointError> {
-        fs::read(&item.bin_path).map_err(|error| {
-            EndpointError::Storage(format!(
-                "read screenshot payload {}: {error}",
-                item.bin_path.display()
-            ))
-        })
+    pub(crate) fn read_screenshot_bytes(&self, item: &PendingScreenshot) -> Result<Vec<u8>, EndpointError> {
+        fs::read(&item.bin_path).map_err(|error| EndpointError::Storage(format!("read screenshot payload {}: {error}", item.bin_path.display())))
     }
 
     pub(crate) fn remove_screenshot(&self, item: &PendingScreenshot) -> Result<(), EndpointError> {
@@ -270,10 +208,7 @@ impl Spool {
         remove_file_if_exists(&item.bin_path)
     }
 
-    pub(crate) fn quarantine_screenshot(
-        &self,
-        item: &PendingScreenshot,
-    ) -> Result<(), EndpointError> {
+    pub(crate) fn quarantine_screenshot(&self, item: &PendingScreenshot) -> Result<(), EndpointError> {
         let _guard = self.lock();
         self.quarantine_screenshot_files_locked(&item.meta_path)
     }
@@ -286,9 +221,7 @@ impl Spool {
                 continue;
             }
             if name.starts_with("batch-") {
-                pending += read_event_batch(&path)
-                    .map(|batch| batch.events.len().max(1))
-                    .unwrap_or(1);
+                pending += read_event_batch(&path).map(|batch| batch.events.len().max(1)).unwrap_or(1);
             } else if name.starts_with("evt-") {
                 pending += 1;
             }
@@ -327,10 +260,7 @@ impl Spool {
                 if fs::remove_file(source).is_ok() {
                     Ok(())
                 } else {
-                    Err(EndpointError::Storage(format!(
-                        "quarantine {}: {error}",
-                        source.display()
-                    )))
+                    Err(EndpointError::Storage(format!("quarantine {}: {error}", source.display())))
                 }
             }
         }
@@ -346,23 +276,14 @@ impl Spool {
 
         let mut entries: Vec<BudgetEntry> = Vec::new();
         for (name, path) in list_entries(&self.events_dir())? {
-            if !name.ends_with(".json") || !(name.starts_with("evt-") || name.starts_with("batch-"))
-            {
+            if !name.ends_with(".json") || !(name.starts_with("evt-") || name.starts_with("batch-")) {
                 continue;
             }
             let size = file_size(&path)?;
-            entries.push(BudgetEntry {
-                timestamp: parse_timestamp(&name),
-                sort_key: name,
-                size,
-                paths: vec![path],
-            });
+            entries.push(BudgetEntry { timestamp: parse_timestamp(&name), sort_key: name, size, paths: vec![path] });
         }
 
-        let mut shot_sizes: std::collections::HashMap<
-            String,
-            (u64, Option<PathBuf>, Option<PathBuf>),
-        > = std::collections::HashMap::new();
+        let mut shot_sizes: std::collections::HashMap<String, (u64, Option<PathBuf>, Option<PathBuf>)> = std::collections::HashMap::new();
         for (name, path) in list_entries(&self.screenshots_dir())? {
             if !name.starts_with("shot-") {
                 continue;
@@ -388,12 +309,7 @@ impl Spool {
                 paths.push(path);
             }
             if !paths.is_empty() {
-                entries.push(BudgetEntry {
-                    timestamp: parse_timestamp(&stem),
-                    sort_key: stem,
-                    size,
-                    paths,
-                });
+                entries.push(BudgetEntry { timestamp: parse_timestamp(&stem), sort_key: stem, size, paths });
             }
         }
 
@@ -401,11 +317,7 @@ impl Spool {
         if total <= self.max_bytes {
             return Ok(());
         }
-        entries.sort_by(|left, right| {
-            left.timestamp
-                .cmp(&right.timestamp)
-                .then_with(|| left.sort_key.cmp(&right.sort_key))
-        });
+        entries.sort_by(|left, right| left.timestamp.cmp(&right.timestamp).then_with(|| left.sort_key.cmp(&right.sort_key)));
         for entry in entries {
             if total <= self.max_bytes {
                 break;
@@ -420,22 +332,14 @@ impl Spool {
 }
 
 fn ensure_dir(directory: &Path) -> Result<(), EndpointError> {
-    fs::create_dir_all(directory).map_err(|error| {
-        EndpointError::Storage(format!(
-            "create spool directory {}: {error}",
-            directory.display()
-        ))
-    })
+    fs::create_dir_all(directory).map_err(|error| EndpointError::Storage(format!("create spool directory {}: {error}", directory.display())))
 }
 
 fn remove_file_if_exists(path: &Path) -> Result<(), EndpointError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(EndpointError::Storage(format!(
-            "remove {}: {error}",
-            path.display()
-        ))),
+        Err(error) => Err(EndpointError::Storage(format!("remove {}: {error}", path.display()))),
     }
 }
 
@@ -443,10 +347,7 @@ fn file_size(path: &Path) -> Result<u64, EndpointError> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(metadata.len()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(error) => Err(EndpointError::Storage(format!(
-            "read metadata {}: {error}",
-            path.display()
-        ))),
+        Err(error) => Err(EndpointError::Storage(format!("read metadata {}: {error}", path.display()))),
     }
 }
 
@@ -455,30 +356,17 @@ fn list_entries(directory: &Path) -> Result<Vec<(String, PathBuf)>, EndpointErro
         Ok(reader) => reader,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(EndpointError::Storage(format!(
-                "read spool directory {}: {error}",
-                directory.display()
-            )));
+            return Err(EndpointError::Storage(format!("read spool directory {}: {error}", directory.display())));
         }
     };
     let mut entries = Vec::new();
     for entry in reader {
-        let entry = entry.map_err(|error| {
-            EndpointError::Storage(format!(
-                "read spool entry in {}: {error}",
-                directory.display()
-            ))
-        })?;
+        let entry = entry.map_err(|error| EndpointError::Storage(format!("read spool entry in {}: {error}", directory.display())))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
         }
-        let file_type = entry.file_type().map_err(|error| {
-            EndpointError::Storage(format!(
-                "read spool file type {}: {error}",
-                entry.path().display()
-            ))
-        })?;
+        let file_type = entry.file_type().map_err(|error| EndpointError::Storage(format!("read spool file type {}: {error}", entry.path().display())))?;
         if file_type.is_file() {
             entries.push((name, entry.path()));
         }
@@ -488,32 +376,17 @@ fn list_entries(directory: &Path) -> Result<Vec<(String, PathBuf)>, EndpointErro
 }
 
 fn read_event_batch(path: &Path) -> Result<EventBatch, EndpointError> {
-    let bytes = fs::read(path).map_err(|error| {
-        EndpointError::Storage(format!("read event batch {}: {error}", path.display()))
-    })?;
-    serde_json::from_slice::<EventBatch>(&bytes).map_err(|error| {
-        EndpointError::Storage(format!("decode event batch {}: {error}", path.display()))
-    })
+    let bytes = fs::read(path).map_err(|error| EndpointError::Storage(format!("read event batch {}: {error}", path.display())))?;
+    serde_json::from_slice::<EventBatch>(&bytes).map_err(|error| EndpointError::Storage(format!("decode event batch {}: {error}", path.display())))
 }
 
 fn parse_timestamp(name: &str) -> u64 {
-    name.split('-')
-        .nth(1)
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(0)
+    name.split('-').nth(1).and_then(|value| value.parse::<u64>().ok()).unwrap_or(0)
 }
 
 fn sanitize_component(value: &str) -> String {
-    let cleaned: String = value
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-        .take(64)
-        .collect();
-    if cleaned.is_empty() {
-        "item".to_string()
-    } else {
-        cleaned
-    }
+    let cleaned: String = value.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_').take(64).collect();
+    if cleaned.is_empty() { "item".to_string() } else { cleaned }
 }
 
 #[cfg(test)]
@@ -596,20 +469,14 @@ mod tests {
     fn corrupt_entries_are_quarantined_without_blocking_valid_events() {
         let dir = temp_config_dir();
         let spool = Spool::new(&dir);
-        spool
-            .persist_event(&sample_event("good-event", 10))
-            .unwrap();
-        let corrupt = spool
-            .events_dir()
-            .join("evt-00000000000000000001-0000000000-bad.json");
+        spool.persist_event(&sample_event("good-event", 10)).unwrap();
+        let corrupt = spool.events_dir().join("evt-00000000000000000001-0000000000-bad.json");
         fs::write(&corrupt, b"{not-json").unwrap();
 
         let batch = spool.create_event_batch(10).unwrap().unwrap();
         assert_eq!(batch.batch.events.len(), 1);
         assert_eq!(batch.batch.events[0].event_id, "good-event");
-        let quarantined = spool
-            .quarantine_dir()
-            .join("evt-00000000000000000001-0000000000-bad.json");
+        let quarantined = spool.quarantine_dir().join("evt-00000000000000000001-0000000000-bad.json");
         assert!(quarantined.is_file());
         assert!(!corrupt.exists());
 
@@ -642,16 +509,9 @@ mod tests {
         let item = spool.next_screenshot().unwrap().unwrap();
         spool.quarantine_screenshot(&item).unwrap();
         assert_eq!(spool.pending_count().unwrap(), 0);
-        assert!(
-            spool
-                .quarantine_dir()
-                .join(item.meta_path.file_name().unwrap())
-                .is_file()
-        );
+        assert!(spool.quarantine_dir().join(item.meta_path.file_name().unwrap()).is_file());
 
-        let corrupt_meta = spool
-            .screenshots_dir()
-            .join("shot-00000000000000000001-0000000000-bad.json");
+        let corrupt_meta = spool.screenshots_dir().join("shot-00000000000000000001-0000000000-bad.json");
         fs::write(&corrupt_meta, b"{broken").unwrap();
         assert!(spool.next_screenshot().unwrap().is_none());
         assert!(!corrupt_meta.exists());
@@ -664,22 +524,12 @@ mod tests {
         let max_bytes = 1700;
         let spool = Spool::with_max_bytes(&dir, max_bytes);
         for index in 0..4 {
-            spool
-                .persist_event(&sample_event(&format!("budget-{index}"), 500))
-                .unwrap();
+            spool.persist_event(&sample_event(&format!("budget-{index}"), 500)).unwrap();
         }
-        let names: Vec<String> = list_entries(&spool.events_dir())
-            .unwrap()
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
+        let names: Vec<String> = list_entries(&spool.events_dir()).unwrap().into_iter().map(|(name, _)| name).collect();
         assert!(!names.iter().any(|name| name.contains("budget-0")));
         assert!(names.iter().any(|name| name.contains("budget-3")));
-        let total: u64 = list_entries(&spool.events_dir())
-            .unwrap()
-            .iter()
-            .map(|(_, path)| file_size(path).unwrap())
-            .sum();
+        let total: u64 = list_entries(&spool.events_dir()).unwrap().iter().map(|(_, path)| file_size(path).unwrap()).sum();
         assert!(total <= max_bytes, "total {total} exceeded {max_bytes}");
         assert!(spool.pending_count().unwrap() >= 1);
         let _ = fs::remove_dir_all(&dir);

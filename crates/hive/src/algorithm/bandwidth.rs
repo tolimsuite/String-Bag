@@ -17,12 +17,7 @@ pub struct BandwidthEstimator {
 impl BandwidthEstimator {
     pub fn new(window: Duration, bucket_count: usize) -> Self {
         let buckets = bucket_count.max(1);
-        Self {
-            window,
-            buckets: vec![Bucket::default(); buckets],
-            cursor: 0,
-            samples: 0,
-        }
+        Self { window, buckets: vec![Bucket::default(); buckets], cursor: 0, samples: 0 }
     }
 
     pub fn window(&self) -> Duration {
@@ -58,10 +53,7 @@ impl BandwidthEstimator {
         let steps = steps.min(self.buckets.len());
         for _ in 0..steps {
             self.cursor = (self.cursor + 1) % self.buckets.len();
-            self.buckets[self.cursor] = Bucket {
-                start: Some(now),
-                max_bps: 0.0,
-            };
+            self.buckets[self.cursor] = Bucket { start: Some(now), max_bps: 0.0 };
         }
     }
 
@@ -87,10 +79,7 @@ impl BandwidthEstimator {
     }
 
     pub fn max_bps(&self) -> f64 {
-        self.buckets
-            .iter()
-            .map(|b| b.max_bps)
-            .fold(0.0_f64, f64::max)
+        self.buckets.iter().map(|b| b.max_bps).fold(0.0_f64, f64::max)
     }
 
     pub fn samples(&self) -> u64 {

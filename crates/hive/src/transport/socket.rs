@@ -17,11 +17,7 @@ pub struct KeepAliveConfig {
 
 impl Default for KeepAliveConfig {
     fn default() -> Self {
-        Self {
-            idle: Duration::from_secs(60),
-            interval: Duration::from_secs(10),
-            retries: Some(3),
-        }
+        Self { idle: Duration::from_secs(60), interval: Duration::from_secs(10), retries: Some(3) }
     }
 }
 
@@ -40,33 +36,17 @@ pub struct SocketOptions {
 
 impl Default for SocketOptions {
     fn default() -> Self {
-        Self {
-            nodelay: true,
-            recv_buffer_size: None,
-            send_buffer_size: None,
-            keepalive: None,
-            ttl: None,
-        }
+        Self { nodelay: true, recv_buffer_size: None, send_buffer_size: None, keepalive: None, ttl: None }
     }
 }
 
 impl SocketOptions {
     pub fn low_latency() -> Self {
-        Self {
-            nodelay: true,
-            keepalive: Some(KeepAliveConfig::default()),
-            ..Self::default()
-        }
+        Self { nodelay: true, keepalive: Some(KeepAliveConfig::default()), ..Self::default() }
     }
 
     pub fn throughput(recv_buffer_size: usize, send_buffer_size: usize) -> Self {
-        Self {
-            nodelay: false,
-            recv_buffer_size: Some(recv_buffer_size),
-            send_buffer_size: Some(send_buffer_size),
-            keepalive: Some(KeepAliveConfig::default()),
-            ttl: None,
-        }
+        Self { nodelay: false, recv_buffer_size: Some(recv_buffer_size), send_buffer_size: Some(send_buffer_size), keepalive: Some(KeepAliveConfig::default()), ttl: None }
     }
 }
 
@@ -93,9 +73,7 @@ pub fn apply_socket_options(stream: &TcpStream, options: &SocketOptions) -> Resu
     if let Some(keepalive) = &options.keepalive {
         sock.set_keepalive(true)?;
         #[allow(unused_mut)]
-        let mut params = TcpKeepalive::new()
-            .with_time(keepalive.idle)
-            .with_interval(keepalive.interval);
+        let mut params = TcpKeepalive::new().with_time(keepalive.idle).with_interval(keepalive.interval);
         #[cfg(unix)]
         if let Some(retries) = keepalive.retries {
             params = params.with_retries(retries);
@@ -121,11 +99,7 @@ pub fn inspect_socket(stream: &TcpStream) -> Result<SocketReport> {
     })
 }
 
-pub fn tcp_connect(
-    addr: SocketAddr,
-    timeout: Duration,
-    options: &SocketOptions,
-) -> Result<TcpStream> {
+pub fn tcp_connect(addr: SocketAddr, timeout: Duration, options: &SocketOptions) -> Result<TcpStream> {
     let stream = TcpStream::connect_timeout(&addr, timeout)?;
     apply_socket_options(&stream, options)?;
     Ok(stream)
@@ -149,11 +123,7 @@ mod tests {
             nodelay: true,
             recv_buffer_size: Some(65_536),
             send_buffer_size: Some(65_536),
-            keepalive: Some(KeepAliveConfig {
-                idle: Duration::from_secs(30),
-                interval: Duration::from_secs(5),
-                retries: Some(3),
-            }),
+            keepalive: Some(KeepAliveConfig { idle: Duration::from_secs(30), interval: Duration::from_secs(5), retries: Some(3) }),
             ttl: Some(64),
         };
         apply_socket_options(&client, &options).unwrap();

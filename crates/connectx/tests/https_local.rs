@@ -18,25 +18,14 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 fn https_handshake_keep_alive_and_pooling_work_end_to_end() {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert_der = certified.cert.der().clone();
-    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-        certified.signing_key.serialize_der(),
-    ));
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der()));
 
-    let server_config = ServerConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert_der.clone()], key_der)
-        .unwrap();
+    let server_config = ServerConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert_der.clone()], key_der).unwrap();
     let server_config = Arc::new(server_config);
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert_der).unwrap();
-    let mut client_config = rustls::ClientConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let mut client_config = rustls::ClientConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots).with_no_client_auth();
     client_config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let tls = TlsConfig::from_config(client_config);
 
@@ -69,17 +58,9 @@ fn https_handshake_keep_alive_and_pooling_work_end_to_end() {
                     };
                     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
                     buf.drain(..head_end);
-                    let body = if head.starts_with("GET /secure ") {
-                        b"secure-hello".as_slice()
-                    } else {
-                        b"other".as_slice()
-                    };
-                    let response =
-                        format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
-                    if tls.write_all(response.as_bytes()).is_err()
-                        || tls.write_all(body).is_err()
-                        || tls.flush().is_err()
-                    {
+                    let body = if head.starts_with("GET /secure ") { b"secure-hello".as_slice() } else { b"other".as_slice() };
+                    let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                    if tls.write_all(response.as_bytes()).is_err() || tls.write_all(body).is_err() || tls.flush().is_err() {
                         return;
                     }
                 }
@@ -87,13 +68,7 @@ fn https_handshake_keep_alive_and_pooling_work_end_to_end() {
         }
     });
 
-    let config = ClientConfig {
-        pool: PoolConfig {
-            tls: Some(tls),
-            ..PoolConfig::default()
-        },
-        ..ClientConfig::default()
-    };
+    let config = ClientConfig { pool: PoolConfig { tls: Some(tls), ..PoolConfig::default() }, ..ClientConfig::default() };
     let client = Client::with_config(config);
     let url = format!("https://localhost:{}/secure", addr.port());
 
@@ -115,15 +90,8 @@ fn https_handshake_keep_alive_and_pooling_work_end_to_end() {
 fn https_rejects_untrusted_certificate() {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert_der = certified.cert.der().clone();
-    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-        certified.signing_key.serialize_der(),
-    ));
-    let server_config = ServerConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert_der], key_der)
-        .unwrap();
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der()));
+    let server_config = ServerConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert_der], key_der).unwrap();
     let server_config = Arc::new(server_config);
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -141,17 +109,8 @@ fn https_rejects_untrusted_certificate() {
         }
     });
 
-    let client = Client::with_config(ClientConfig {
-        pool: PoolConfig {
-            connect_timeout: std::time::Duration::from_secs(2),
-            ..PoolConfig::default()
-        },
-        ..ClientConfig::default()
-    });
+    let client = Client::with_config(ClientConfig { pool: PoolConfig { connect_timeout: std::time::Duration::from_secs(2), ..PoolConfig::default() }, ..ClientConfig::default() });
     let url = format!("https://localhost:{}/secure", addr.port());
     let err = client.get(&url).unwrap_err();
-    assert!(
-        matches!(err, connectx::Error::Tls(_)),
-        "应因证书不受信任而失败: {err:?}"
-    );
+    assert!(matches!(err, connectx::Error::Tls(_)), "应因证书不受信任而失败: {err:?}");
 }

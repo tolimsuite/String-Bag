@@ -15,10 +15,7 @@ pub struct RangeSet {
 
 impl RangeSet {
     pub fn new(capacity: usize) -> Self {
-        RangeSet {
-            set: BTreeMap::default(),
-            capacity,
-        }
+        RangeSet { set: BTreeMap::default(), capacity }
     }
 
     pub fn insert(&mut self, mut range: Range<u64>) {
@@ -96,11 +93,7 @@ impl RangeSet {
     }
 
     pub fn remove_until(&mut self, elem: u64) {
-        let ranges: Vec<Range<u64>> = self
-            .set
-            .range((Unbounded, Included(&elem)))
-            .map(|(&s, &e)| s..e)
-            .collect();
+        let ranges: Vec<Range<u64>> = self.set.range((Unbounded, Included(&elem))).map(|(&s, &e)| s..e).collect();
 
         for r in ranges {
             self.set.remove(&r.start);
@@ -159,38 +152,23 @@ impl RangeSet {
     }
 
     pub fn iter(&self) -> Iter<'_> {
-        Iter {
-            set: self.set.iter(),
-        }
+        Iter { set: self.set.iter() }
     }
 
     pub fn flatten(&self) -> Flatten<'_> {
-        Flatten {
-            set: self.set.iter(),
-            next: 0,
-            end: 0,
-        }
+        Flatten { set: self.set.iter(), next: 0, end: 0 }
     }
 
     fn prev_to(&self, elem: u64) -> Option<Range<u64>> {
-        self.set
-            .range((Unbounded, Included(elem)))
-            .map(|(&s, &e)| s..e)
-            .next_back()
+        self.set.range((Unbounded, Included(elem))).map(|(&s, &e)| s..e).next_back()
     }
 
     fn next_to(&self, elem: u64) -> Option<Range<u64>> {
-        self.set
-            .range((Included(elem), Unbounded))
-            .map(|(&s, &e)| s..e)
-            .next()
+        self.set.range((Included(elem), Unbounded)).map(|(&s, &e)| s..e).next()
     }
 
     fn next_after(&self, elem: u64) -> Option<Range<u64>> {
-        self.set
-            .range((Excluded(elem), Unbounded))
-            .map(|(&s, &e)| s..e)
-            .next()
+        self.set.range((Excluded(elem), Unbounded)).map(|(&s, &e)| s..e).next()
     }
 
     pub fn contains(&self, elem: u64) -> bool {
@@ -394,17 +372,11 @@ mod tests {
 
         r.insert(13..16);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[7, 8, 9, 10, 13, 14, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[7, 8, 9, 10, 13, 14, 15]);
 
         r.insert(3..5);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 4, 7, 8, 9, 10, 13, 14, 15]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 4, 7, 8, 9, 10, 13, 14, 15]);
     }
 
     #[test]
@@ -489,72 +461,39 @@ mod tests {
             r.insert(i..i + 5);
         }
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(1..1);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(1..2);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(3..6);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(8..10);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(12..13);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 10, 11, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 10, 11, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.remove(22..24);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 10, 11, 15, 16, 17, 18, 19, 24, 25, 26]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 10, 11, 15, 16, 17, 18, 19, 24, 25, 26]);
 
         r.remove(26..27);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 10, 11, 15, 16, 17, 18, 19, 24, 25]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 10, 11, 15, 16, 17, 18, 19, 24, 25]);
 
         r.remove(10..12);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 15, 16, 17, 18, 19, 24, 25]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 15, 16, 17, 18, 19, 24, 25]);
 
         r.remove(2..20);
         assert_eq!(r.len(), 1);
@@ -573,10 +512,7 @@ mod tests {
             r.insert(i..i + 2);
         }
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 4, 5, 7, 8, 10, 11, 13, 14]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 4, 5, 7, 8, 10, 11, 13, 14]);
 
         r.remove(2..8);
         assert_eq!(r.len(), 4);
@@ -599,45 +535,27 @@ mod tests {
             r.insert(i..i + 3);
         }
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(0);
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(1);
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(2);
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(7);
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(14);
         assert_eq!(r.len(), 2);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[16, 17, 18, 21, 22, 23]);
 
         r.remove_until(20);
         assert_eq!(r.len(), 1);
@@ -651,10 +569,7 @@ mod tests {
             r.insert(i..i + 3);
         }
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23]);
 
         r.remove_until(25);
         assert_eq!(r.len(), 0);
@@ -679,12 +594,7 @@ mod tests {
             r.insert(i..i + 5);
         }
         assert_eq!(r.len(), 4);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26]);
 
         r.clear();
         assert_eq!(r.len(), 0);
@@ -763,59 +673,36 @@ mod tests {
             r.insert(i..i + 5);
         }
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19]);
 
         r.add_elem(0);
         r.add_elem(20);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]);
 
         for i in [0, 1, 5, 8, 12, 15, 20] {
             r.add_elem(i);
         }
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]);
 
         for i in [2, 3, 4, 9, 10, 11, 16, 17, 18] {
             r.add_elem(i);
         }
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20]);
 
         for i in [6, 7, 13, 14] {
             r.add_elem(i);
         }
         assert_eq!(r.len(), 1);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 
         for i in [40, 36, 35, 30, 25] {
             r.add_elem(i);
         }
         assert_eq!(r.len(), 5);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 25, 30,
-                35, 36, 40
-            ]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 25, 30, 35, 36, 40]);
     }
 
     #[test]
@@ -915,14 +802,8 @@ mod tests {
 
         r.insert(5..8);
         assert_eq!(r.len(), 3);
-        assert_eq!(
-            &r.flatten().collect::<Vec<u64>>(),
-            &[0, 5, 6, 7, 10, 11, 12]
-        );
-        assert_eq!(
-            &r.flatten().rev().collect::<Vec<u64>>(),
-            &[12, 11, 10, 7, 6, 5, 0]
-        );
+        assert_eq!(&r.flatten().collect::<Vec<u64>>(), &[0, 5, 6, 7, 10, 11, 12]);
+        assert_eq!(&r.flatten().rev().collect::<Vec<u64>>(), &[12, 11, 10, 7, 6, 5, 0]);
     }
 
     #[test]

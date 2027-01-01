@@ -67,17 +67,9 @@ pub struct IKCPSEG {
     pub data: [c_char; 1],
 }
 
-pub type ikcp_output_callback = Option<
-    unsafe extern "C" fn(
-        buf: *const c_char,
-        len: c_int,
-        kcp: *mut IKCPCB,
-        user: *mut c_void,
-    ) -> c_int,
->;
+pub type ikcp_output_callback = Option<unsafe extern "C" fn(buf: *const c_char, len: c_int, kcp: *mut IKCPCB, user: *mut c_void) -> c_int>;
 
-pub type ikcp_writelog_callback =
-    Option<unsafe extern "C" fn(log: *const c_char, kcp: *mut IKCPCB, user: *mut c_void)>;
+pub type ikcp_writelog_callback = Option<unsafe extern "C" fn(log: *const c_char, kcp: *mut IKCPCB, user: *mut c_void)>;
 
 #[repr(C)]
 pub struct IKCPCB {
@@ -152,25 +144,11 @@ pub struct IKCPCB {
 unsafe extern "C" {
     pub fn ikcp_create(conv: IUINT32, user: *mut c_void) -> *mut IKCPCB;
     pub fn ikcp_release(kcp: *mut IKCPCB);
-    pub fn ikcp_setoutput(
-        kcp: *mut IKCPCB,
-        output: unsafe extern "C" fn(
-            buf: *const c_char,
-            len: c_int,
-            kcp: *mut IKCPCB,
-            user: *mut c_void,
-        ) -> c_int,
-    );
+    pub fn ikcp_setoutput(kcp: *mut IKCPCB, output: unsafe extern "C" fn(buf: *const c_char, len: c_int, kcp: *mut IKCPCB, user: *mut c_void) -> c_int);
     pub fn ikcp_setmtu(kcp: *mut IKCPCB, mtu: c_int) -> c_int;
     pub fn ikcp_wndsize(kcp: *mut IKCPCB, sndwnd: c_int, rcvwnd: c_int) -> c_int;
     pub fn ikcp_setmaxfrag(kcp: *mut IKCPCB, maxfrag: c_int) -> c_int;
-    pub fn ikcp_nodelay(
-        kcp: *mut IKCPCB,
-        nodelay: c_int,
-        interval: c_int,
-        resend: c_int,
-        nc: c_int,
-    ) -> c_int;
+    pub fn ikcp_nodelay(kcp: *mut IKCPCB, nodelay: c_int, interval: c_int, resend: c_int, nc: c_int) -> c_int;
     pub fn ikcp_send(kcp: *mut IKCPCB, buffer: *const c_char, len: c_int) -> c_int;
     pub fn ikcp_recv(kcp: *mut IKCPCB, buffer: *mut c_char, len: c_int) -> c_int;
     pub fn ikcp_input(kcp: *mut IKCPCB, data: *const c_char, size: c_long) -> c_int;
@@ -180,8 +158,5 @@ unsafe extern "C" {
     pub fn ikcp_peeksize(kcp: *const IKCPCB) -> c_int;
     pub fn ikcp_waitsnd(kcp: *const IKCPCB) -> c_int;
     pub fn ikcp_getconv(ptr: *const c_void) -> IUINT32;
-    pub fn ikcp_allocator(
-        new_malloc: unsafe extern "C" fn(size: usize) -> *mut c_void,
-        new_free: unsafe extern "C" fn(ptr: *mut c_void),
-    );
+    pub fn ikcp_allocator(new_malloc: unsafe extern "C" fn(size: usize) -> *mut c_void, new_free: unsafe extern "C" fn(ptr: *mut c_void));
 }

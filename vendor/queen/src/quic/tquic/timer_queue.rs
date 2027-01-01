@@ -11,15 +11,11 @@ pub struct TimerQueue {
 
 impl TimerQueue {
     pub fn new() -> Self {
-        Self {
-            timers: DoublePriorityQueue::new(),
-        }
+        Self { timers: DoublePriorityQueue::new() }
     }
 
     pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            timers: DoublePriorityQueue::with_capacity(capacity),
-        }
+        Self { timers: DoublePriorityQueue::with_capacity(capacity) }
     }
 
     pub fn len(&self) -> usize {

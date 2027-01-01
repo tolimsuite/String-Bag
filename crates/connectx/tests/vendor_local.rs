@@ -1,22 +1,11 @@
-use connectx::{
-    KcpConfig, KcpNoDelay, KcpSession, VendorCc, VendorCcKind, linked_versions, self_check,
-};
+use connectx::{KcpConfig, KcpNoDelay, KcpSession, VendorCc, VendorCcKind, linked_versions, self_check};
 
 #[test]
 fn vendor_self_check_covers_all_three_packages() {
     let report = self_check().unwrap();
-    assert!(
-        report.nest_kcp_roundtrip_ok,
-        "nest KCP 回环失败: {report:?}"
-    );
-    assert!(
-        report.trochilus_echo_roundtrip_ok,
-        "trochilus 回环失败: {report:?}"
-    );
-    assert!(
-        report.queen_congestion_growth_ok,
-        "queen 拥塞控制失败: {report:?}"
-    );
+    assert!(report.nest_kcp_roundtrip_ok, "nest KCP 回环失败: {report:?}");
+    assert!(report.trochilus_echo_roundtrip_ok, "trochilus 回环失败: {report:?}");
+    assert!(report.queen_congestion_growth_ok, "queen 拥塞控制失败: {report:?}");
     assert!(report.queen_kcp_core_available);
     assert!(report.nest_msquic_self_test_ok);
     assert!(report.nest_netfast_self_test_ok);
@@ -46,9 +35,7 @@ fn nest_kcp_sessions_exchange_multiple_messages() {
     let mut server = KcpSession::new(KcpConfig::fast(42)).unwrap();
     assert_eq!(client.pending_packets(), 0);
 
-    let messages: Vec<Vec<u8>> = (0..4)
-        .map(|i| format!("connectx-kcp-{i}-{}", "z".repeat(i * 17)).into_bytes())
-        .collect();
+    let messages: Vec<Vec<u8>> = (0..4).map(|i| format!("connectx-kcp-{i}-{}", "z".repeat(i * 17)).into_bytes()).collect();
     for msg in &messages {
         client.send(msg).unwrap();
     }

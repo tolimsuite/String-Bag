@@ -8,12 +8,7 @@ pub struct CongestionWindow {
 
 impl CongestionWindow {
     pub fn new(mss: u32, initial: u32) -> Self {
-        CongestionWindow {
-            size: initial,
-            mss,
-            min_window: mss,
-            max_window: u32::MAX,
-        }
+        CongestionWindow { size: initial, mss, min_window: mss, max_window: u32::MAX }
     }
 
     pub fn increase_exponential(&mut self) {

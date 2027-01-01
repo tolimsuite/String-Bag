@@ -60,33 +60,16 @@ impl BufferPool {
                 Vec::with_capacity(self.inner.buffer_capacity)
             }
         };
-        PooledBuffer {
-            buf: Some(buf),
-            pool: Arc::clone(&self.inner),
-        }
+        PooledBuffer { buf: Some(buf), pool: Arc::clone(&self.inner) }
     }
 
     pub fn stats(&self) -> BufferPoolStats {
-        let idle = self
-            .inner
-            .idle
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len();
-        BufferPoolStats {
-            acquired: self.inner.acquired.load(Ordering::Relaxed),
-            reused: self.inner.reused.load(Ordering::Relaxed),
-            allocated: self.inner.allocated.load(Ordering::Relaxed),
-            idle,
-        }
+        let idle = self.inner.idle.lock().unwrap_or_else(|e| e.into_inner()).len();
+        BufferPoolStats { acquired: self.inner.acquired.load(Ordering::Relaxed), reused: self.inner.reused.load(Ordering::Relaxed), allocated: self.inner.allocated.load(Ordering::Relaxed), idle }
     }
 
     pub fn idle_len(&self) -> usize {
-        self.inner
-            .idle
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len()
+        self.inner.idle.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
 

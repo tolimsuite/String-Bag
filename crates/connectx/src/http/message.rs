@@ -63,13 +63,7 @@ pub struct Request {
 
 impl Request {
     pub fn new(method: Method, url: impl Into<String>) -> Self {
-        Self {
-            method,
-            url: url.into(),
-            headers: Vec::new(),
-            body: None,
-            timeout: None,
-        }
+        Self { method, url: url.into(), headers: Vec::new(), body: None, timeout: None }
     }
 
     pub fn get(url: impl Into<String>) -> Self {
@@ -131,19 +125,12 @@ pub struct Response {
 impl Response {
     pub fn header(&self, name: &str) -> Option<&str> {
         let lower = name.to_ascii_lowercase();
-        self.headers
-            .iter()
-            .find(|(k, _)| k == &lower)
-            .map(|(_, v)| v.as_str())
+        self.headers.iter().find(|(k, _)| k == &lower).map(|(_, v)| v.as_str())
     }
 
     pub fn headers_named(&self, name: &str) -> Vec<&str> {
         let lower = name.to_ascii_lowercase();
-        self.headers
-            .iter()
-            .filter(|(k, _)| k == &lower)
-            .map(|(_, v)| v.as_str())
-            .collect()
+        self.headers.iter().filter(|(k, _)| k == &lower).map(|(_, v)| v.as_str()).collect()
     }
 
     pub fn text(&self) -> String {
@@ -151,8 +138,7 @@ impl Response {
     }
 
     pub fn json<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_slice(&self.body)
-            .map_err(|e| Error::Protocol(format!("JSON 解析失败: {e}")))
+        serde_json::from_slice(&self.body).map_err(|e| Error::Protocol(format!("JSON 解析失败: {e}")))
     }
 
     pub fn is_success(&self) -> bool {

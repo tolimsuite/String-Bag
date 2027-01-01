@@ -16,13 +16,7 @@ pub struct Reno {
 
 impl Reno {
     pub fn new(mss: u32, initial_cwnd: u32) -> Self {
-        Reno {
-            cwnd: initial_cwnd,
-            ssthresh: 65535,
-            state: RenoState::SlowStart,
-            dup_ack_count: 0,
-            mss,
-        }
+        Reno { cwnd: initial_cwnd, ssthresh: 65535, state: RenoState::SlowStart, dup_ack_count: 0, mss }
     }
 
     pub fn on_ack(&mut self) {

@@ -8,12 +8,7 @@ pub struct BandwidthEstimator {
 
 impl BandwidthEstimator {
     pub fn new(window_size: usize) -> Self {
-        BandwidthEstimator {
-            samples: Vec::new(),
-            window_size,
-            max_bw: 0.0,
-            smoothed_bw: 0.0,
-        }
+        BandwidthEstimator { samples: Vec::new(), window_size, max_bw: 0.0, smoothed_bw: 0.0 }
     }
 
     pub fn add_sample(&mut self, rate: f64) {

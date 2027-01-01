@@ -19,10 +19,7 @@ pub struct Aes256GcmCrypto {
 impl Aes256GcmCrypto {
     pub fn new(key: &[u8; 32]) -> Self {
         let key = aes_gcm::Key::<Aes256Gcm>::from_slice(key);
-        Self {
-            cipher: Aes256Gcm::new(key),
-            nonce_counter: AtomicU64::new(0),
-        }
+        Self { cipher: Aes256Gcm::new(key), nonce_counter: AtomicU64::new(0) }
     }
 
     pub fn generate_key() -> Result<[u8; 32], getrandom::Error> {
@@ -49,11 +46,7 @@ impl KcpCrypto for Aes256GcmCrypto {
         };
 
         if ciphertext.len() != plaintext.len() + TAG_SIZE {
-            log::error!(
-                "AES-256-GCM ciphertext size mismatch: got {}, expected {}",
-                ciphertext.len(),
-                plaintext.len() + TAG_SIZE
-            );
+            log::error!("AES-256-GCM ciphertext size mismatch: got {}, expected {}", ciphertext.len(), plaintext.len() + TAG_SIZE);
             return None;
         }
 
@@ -96,10 +89,7 @@ impl ChaCha20Poly1305Crypto {
     pub fn new(key: &[u8; 32]) -> Self {
         use chacha20poly1305::KeyInit as _;
         let key = chacha20poly1305::Key::from_slice(key);
-        Self {
-            cipher: chacha20poly1305::ChaCha20Poly1305::new(key),
-            nonce_counter: AtomicU64::new(0),
-        }
+        Self { cipher: chacha20poly1305::ChaCha20Poly1305::new(key), nonce_counter: AtomicU64::new(0) }
     }
 
     pub fn generate_key() -> Result<[u8; 32], getrandom::Error> {
@@ -126,11 +116,7 @@ impl KcpCrypto for ChaCha20Poly1305Crypto {
         };
 
         if ciphertext.len() != plaintext.len() + TAG_SIZE {
-            log::error!(
-                "ChaCha20-Poly1305 ciphertext size mismatch: got {}, expected {}",
-                ciphertext.len(),
-                plaintext.len() + TAG_SIZE
-            );
+            log::error!("ChaCha20-Poly1305 ciphertext size mismatch: got {}, expected {}", ciphertext.len(), plaintext.len() + TAG_SIZE);
             return None;
         }
 
@@ -160,8 +146,7 @@ impl KcpCrypto for ChaCha20Poly1305Crypto {
 
 impl std::fmt::Debug for ChaCha20Poly1305Crypto {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ChaCha20Poly1305Crypto")
-            .finish_non_exhaustive()
+        f.debug_struct("ChaCha20Poly1305Crypto").finish_non_exhaustive()
     }
 }
 
@@ -267,8 +252,7 @@ mod tests {
 
         let conv = 12345u32;
         let encrypted = crypto.encrypt(conv, b"data").unwrap();
-        let extracted_conv =
-            u32::from_le_bytes([encrypted[0], encrypted[1], encrypted[2], encrypted[3]]);
+        let extracted_conv = u32::from_le_bytes([encrypted[0], encrypted[1], encrypted[2], encrypted[3]]);
         assert_eq!(extracted_conv, conv);
     }
 }

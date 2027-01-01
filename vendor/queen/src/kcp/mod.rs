@@ -179,10 +179,7 @@ mod tests {
         let mut wire = [0u8; 256];
         let written = sent.encode_to_slice(&mut wire).unwrap();
         assert_eq!(written, HEADER_SIZE + sent.data.len());
-        assert_eq!(
-            Kcp::<fn(&[u8])>::get_conv(&wire[..written]),
-            Some(0x00C0_FFEE)
-        );
+        assert_eq!(Kcp::<fn(&[u8])>::get_conv(&wire[..written]), Some(0x00C0_FFEE));
 
         let (decoded, consumed) = Segment::decode_from_slice(&wire[..written]).unwrap();
         assert_eq!(consumed, written);
@@ -271,28 +268,16 @@ mod tests {
     #[test]
     fn kcp_reports_errors_for_malformed_input() {
         let mut kcp = session(7, |_: &[u8]| {});
-        assert!(matches!(
-            kcp.input(&[0u8; 10]),
-            Err(KcpError::InputTooShort { .. })
-        ));
+        assert!(matches!(kcp.input(&[0u8; 10]), Err(KcpError::InputTooShort { .. })));
 
         let mut wire = [0u8; HEADER_SIZE];
         wire[0..4].copy_from_slice(&9u32.to_le_bytes());
         wire[4] = 82;
-        assert!(matches!(
-            kcp.input(&wire),
-            Err(KcpError::ConvMismatch {
-                expected: 7,
-                got: 9
-            })
-        ));
+        assert!(matches!(kcp.input(&wire), Err(KcpError::ConvMismatch { expected: 7, got: 9 })));
 
         let mut wire = [0u8; HEADER_SIZE];
         wire[0..4].copy_from_slice(&7u32.to_le_bytes());
         wire[4] = 200;
-        assert!(matches!(
-            kcp.input(&wire),
-            Err(KcpError::InvalidCmd { cmd: 200 })
-        ));
+        assert!(matches!(kcp.input(&wire), Err(KcpError::InvalidCmd { cmd: 200 })));
     }
 }

@@ -8,10 +8,7 @@ pub mod vendor;
 pub use data::{cache, coalesce, compress};
 pub use net::{dialer as connect, pool, resolver, tls, transport};
 
-pub use algo::{
-    AdaptiveLimiter, AdaptiveWindow, AdaptiveWindowConfig, Permit, VendorCc, VendorCcKind,
-    WindowState, WindowStats,
-};
+pub use algo::{AdaptiveLimiter, AdaptiveWindow, AdaptiveWindowConfig, Permit, VendorCc, VendorCcKind, WindowState, WindowStats};
 pub use data::{Coalesced, Coalescer, Compression, TtlCache};
 pub use error::{Error, Result};
 pub use http::{Client, ClientConfig, HttpUrl, Method, Request, Response};

@@ -7,9 +7,7 @@ pub struct ConvGenerator {
 impl ConvGenerator {
     pub fn new(start: u32) -> Self {
         let start = if start == 0 { 1 } else { start };
-        Self {
-            counter: AtomicU32::new(start),
-        }
+        Self { counter: AtomicU32::new(start) }
     }
 
     pub fn next(&self) -> u32 {

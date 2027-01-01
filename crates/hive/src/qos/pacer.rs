@@ -24,14 +24,7 @@ impl Pacer {
         if !burst_bytes.is_finite() || burst_bytes <= 0.0 {
             return Err(Error::InvalidConfig("突发容量必须为正数".into()));
         }
-        Ok(Self {
-            state: Mutex::new(PacerState {
-                tokens: burst_bytes,
-                last: Instant::now(),
-            }),
-            rate: rate_bytes_per_sec,
-            burst: burst_bytes,
-        })
+        Ok(Self { state: Mutex::new(PacerState { tokens: burst_bytes, last: Instant::now() }), rate: rate_bytes_per_sec, burst: burst_bytes })
     }
 
     pub fn rate(&self) -> f64 {
@@ -72,10 +65,7 @@ impl Pacer {
         }
         let need = bytes as f64;
         if need > self.burst {
-            return Err(Error::InvalidInput(format!(
-                "单次限速申请 {bytes} 字节超过突发容量 {} 字节",
-                self.burst
-            )));
+            return Err(Error::InvalidInput(format!("单次限速申请 {bytes} 字节超过突发容量 {} 字节", self.burst)));
         }
         loop {
             let wait = {
@@ -101,10 +91,7 @@ impl Pacer {
     pub fn delay_for(&self, bytes: u64) -> Result<Duration> {
         let need = bytes as f64;
         if need > self.burst {
-            return Err(Error::InvalidInput(format!(
-                "单次限速申请 {bytes} 字节超过突发容量 {} 字节",
-                self.burst
-            )));
+            return Err(Error::InvalidInput(format!("单次限速申请 {bytes} 字节超过突发容量 {} 字节", self.burst)));
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         self.refill(&mut state);
@@ -130,15 +117,7 @@ struct SharedPacerState {
 impl SharedPacer {
     pub fn new(rate_bytes_per_sec: f64, burst_bytes: f64) -> Result<Self> {
         validate_pacer_params(rate_bytes_per_sec, burst_bytes)?;
-        Ok(Self {
-            inner: Mutex::new(SharedPacerState {
-                rate: rate_bytes_per_sec,
-                burst: burst_bytes,
-                tokens: burst_bytes,
-                last: Instant::now(),
-            }),
-            wake: Condvar::new(),
-        })
+        Ok(Self { inner: Mutex::new(SharedPacerState { rate: rate_bytes_per_sec, burst: burst_bytes, tokens: burst_bytes, last: Instant::now() }), wake: Condvar::new() })
     }
 
     fn refill(state: &mut SharedPacerState) {
@@ -180,10 +159,7 @@ impl SharedPacer {
         let need = bytes as f64;
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if need > state.burst {
-            return Err(Error::InvalidInput(format!(
-                "单次限速申请 {bytes} 字节超过突发容量 {} 字节",
-                state.burst
-            )));
+            return Err(Error::InvalidInput(format!("单次限速申请 {bytes} 字节超过突发容量 {} 字节", state.burst)));
         }
         loop {
             Self::refill(&mut state);
@@ -192,10 +168,7 @@ impl SharedPacer {
                 return Ok(());
             }
             let wait = Duration::from_secs_f64((need - state.tokens) / state.rate);
-            let (guard, _timeout) = self
-                .wake
-                .wait_timeout(state, wait.max(Duration::from_micros(50)))
-                .unwrap_or_else(|e| e.into_inner());
+            let (guard, _timeout) = self.wake.wait_timeout(state, wait.max(Duration::from_micros(50))).unwrap_or_else(|e| e.into_inner());
             state = guard;
         }
     }
@@ -216,10 +189,7 @@ impl SharedPacer {
         let need = bytes as f64;
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if need > state.burst {
-            return Err(Error::InvalidInput(format!(
-                "单次限速申请 {bytes} 字节超过突发容量 {} 字节",
-                state.burst
-            )));
+            return Err(Error::InvalidInput(format!("单次限速申请 {bytes} 字节超过突发容量 {} 字节", state.burst)));
         }
         Self::refill(&mut state);
         let missing = (need - state.tokens).max(0.0);

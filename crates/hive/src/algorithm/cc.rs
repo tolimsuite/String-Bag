@@ -75,14 +75,10 @@ impl AdaptiveConfig {
             return Err(Error::InvalidConfig("增益必须为正数".into()));
         }
         if !(self.backoff_factor > 0.0 && self.backoff_factor < 1.0) {
-            return Err(Error::InvalidConfig(
-                "backoff_factor 必须在 (0, 1) 区间".into(),
-            ));
+            return Err(Error::InvalidConfig("backoff_factor 必须在 (0, 1) 区间".into()));
         }
         if !(self.delay_backoff_factor > 0.0 && self.delay_backoff_factor < 1.0) {
-            return Err(Error::InvalidConfig(
-                "delay_backoff_factor 必须在 (0, 1) 区间".into(),
-            ));
+            return Err(Error::InvalidConfig("delay_backoff_factor 必须在 (0, 1) 区间".into()));
         }
         if !non_negative(self.additive_increase) {
             return Err(Error::InvalidConfig("additive_increase 不能为负数".into()));
@@ -97,9 +93,7 @@ impl AdaptiveConfig {
             return Err(Error::InvalidConfig("bandwidth_buckets 至少为 1".into()));
         }
         if self.probe_interval.is_zero() || self.probe_duration.is_zero() {
-            return Err(Error::InvalidConfig(
-                "probe_interval 与 probe_duration 必须大于 0".into(),
-            ));
+            return Err(Error::InvalidConfig("probe_interval 与 probe_duration 必须大于 0".into()));
         }
         if self.plateau_rounds == 0 {
             return Err(Error::InvalidConfig("plateau_rounds 至少为 1".into()));
@@ -130,12 +124,7 @@ pub struct DeliverySample {
 
 impl DeliverySample {
     pub fn new(delivered_bytes: u64, interval: Duration, rtt: Duration) -> Self {
-        Self {
-            delivered_bytes,
-            interval,
-            rtt,
-            lost: false,
-        }
+        Self { delivered_bytes, interval, rtt, lost: false }
     }
 
     pub fn with_loss(mut self, lost: bool) -> Self {
@@ -144,12 +133,7 @@ impl DeliverySample {
     }
 
     pub fn loss_signal(rtt: Duration) -> Self {
-        Self {
-            delivered_bytes: 0,
-            interval: Duration::ZERO,
-            rtt,
-            lost: true,
-        }
+        Self { delivered_bytes: 0, interval: Duration::ZERO, rtt, lost: true }
     }
 }
 
@@ -174,19 +158,7 @@ impl AdaptiveController {
         let rtt = RttEstimator::new(config.rtt_window);
         let bw = BandwidthEstimator::new(config.bandwidth_window, config.bandwidth_buckets);
         let rate = config.initial_rate;
-        Ok(Self {
-            config,
-            rtt,
-            bw,
-            rate,
-            state: ControlState::Startup,
-            last_bw: 0.0,
-            plateau_rounds: 0,
-            loss_streak: 0,
-            last_adjust: None,
-            next_probe: None,
-            probe_deadline: None,
-        })
+        Ok(Self { config, rtt, bw, rate, state: ControlState::Startup, last_bw: 0.0, plateau_rounds: 0, loss_streak: 0, last_adjust: None, next_probe: None, probe_deadline: None })
     }
 
     pub fn config(&self) -> &AdaptiveConfig {
@@ -230,24 +202,18 @@ impl AdaptiveController {
     }
 
     pub fn inflight_budget_bytes(&self) -> u64 {
-        let base = self
-            .rtt
-            .min_rtt()
-            .or_else(|| self.rtt.srtt())
-            .unwrap_or(Duration::ZERO);
+        let base = self.rtt.min_rtt().or_else(|| self.rtt.srtt()).unwrap_or(Duration::ZERO);
         (self.pacing_rate() * base.as_secs_f64()).round().max(0.0) as u64
     }
 
     pub fn next_probe_in(&self, now: Instant) -> Option<Duration> {
-        self.next_probe
-            .map(|deadline| deadline.saturating_duration_since(now))
+        self.next_probe.map(|deadline| deadline.saturating_duration_since(now))
     }
 
     pub fn on_sample(&mut self, sample: DeliverySample, now: Instant) -> f64 {
         self.rtt.sample(sample.rtt, now);
         if sample.delivered_bytes > 0 && !sample.interval.is_zero() {
-            self.bw
-                .add_sample(sample.delivered_bytes, sample.interval, now);
+            self.bw.add_sample(sample.delivered_bytes, sample.interval, now);
         }
         let est_bw = self.bw.max_bps();
         let queue_ratio = self.rtt.queue_ratio();
@@ -264,21 +230,14 @@ impl AdaptiveController {
         }
         self.loss_streak = 0;
 
-        let round = self
-            .rtt
-            .srtt()
-            .filter(|d| !d.is_zero())
-            .unwrap_or(Duration::from_millis(1));
-        let round_ready = self
-            .last_adjust
-            .is_none_or(|t| now.saturating_duration_since(t) >= round);
+        let round = self.rtt.srtt().filter(|d| !d.is_zero()).unwrap_or(Duration::from_millis(1));
+        let round_ready = self.last_adjust.is_none_or(|t| now.saturating_duration_since(t) >= round);
 
         match self.state {
             ControlState::Startup => {
                 if queue_ratio > self.config.queue_target {
                     self.state = ControlState::Steady;
-                    self.rate =
-                        (self.rate * self.config.delay_backoff_factor).max(self.config.min_rate);
+                    self.rate = (self.rate * self.config.delay_backoff_factor).max(self.config.min_rate);
                     self.next_probe = Some(now + self.config.probe_interval);
                     self.probe_deadline = None;
                     self.plateau_rounds = 0;
@@ -287,14 +246,8 @@ impl AdaptiveController {
                     let growing = self.last_bw <= 0.0 || est_bw > self.last_bw * 1.25;
                     if growing {
                         let multiplied = self.rate * 1.5;
-                        let target = if est_bw > 0.0 {
-                            est_bw * self.config.startup_gain
-                        } else {
-                            0.0
-                        };
-                        self.rate = multiplied
-                            .max(target)
-                            .clamp(self.config.min_rate, self.config.max_rate);
+                        let target = if est_bw > 0.0 { est_bw * self.config.startup_gain } else { 0.0 };
+                        self.rate = multiplied.max(target).clamp(self.config.min_rate, self.config.max_rate);
                         self.plateau_rounds = 0;
                     } else if est_bw > 0.0 {
                         self.plateau_rounds += 1;
@@ -317,11 +270,9 @@ impl AdaptiveController {
             ControlState::Steady => {
                 if round_ready {
                     if queue_ratio > self.config.queue_target {
-                        self.rate = (self.rate * self.config.delay_backoff_factor)
-                            .max(self.config.min_rate);
+                        self.rate = (self.rate * self.config.delay_backoff_factor).max(self.config.min_rate);
                     } else {
-                        self.rate =
-                            (self.rate + self.config.additive_increase).min(self.config.max_rate);
+                        self.rate = (self.rate + self.config.additive_increase).min(self.config.max_rate);
                     }
                     self.last_adjust = Some(now);
                 }
@@ -335,8 +286,7 @@ impl AdaptiveController {
                     self.state = ControlState::Steady;
                     self.probe_deadline = None;
                     self.next_probe = Some(now + self.config.probe_interval);
-                    self.rate =
-                        (self.rate * self.config.delay_backoff_factor).max(self.config.min_rate);
+                    self.rate = (self.rate * self.config.delay_backoff_factor).max(self.config.min_rate);
                     self.last_adjust = Some(now);
                 } else if self.probe_deadline.is_some_and(|deadline| now >= deadline) {
                     if est_bw > self.rate {
@@ -368,13 +318,7 @@ mod tests {
     }
 
     fn test_config(initial: f64) -> AdaptiveConfig {
-        AdaptiveConfig {
-            probe_interval: ms(100),
-            probe_duration: ms(40),
-            additive_increase: 10_000.0,
-            plateau_rounds: 1,
-            ..AdaptiveConfig::new(initial)
-        }
+        AdaptiveConfig { probe_interval: ms(100), probe_duration: ms(40), additive_increase: 10_000.0, plateau_rounds: 1, ..AdaptiveConfig::new(initial) }
     }
 
     #[test]
@@ -382,34 +326,15 @@ mod tests {
         let base = AdaptiveConfig::new(1_000_000.0);
         assert!(AdaptiveController::new(base.clone()).is_ok());
 
-        let bad_min = AdaptiveConfig {
-            min_rate: -1.0,
-            ..base.clone()
-        };
-        assert!(matches!(
-            AdaptiveController::new(bad_min).unwrap_err(),
-            Error::InvalidConfig(_)
-        ));
-        let bad_bounds = AdaptiveConfig {
-            min_rate: 10.0,
-            max_rate: 5.0,
-            ..base.clone()
-        };
+        let bad_min = AdaptiveConfig { min_rate: -1.0, ..base.clone() };
+        assert!(matches!(AdaptiveController::new(bad_min).unwrap_err(), Error::InvalidConfig(_)));
+        let bad_bounds = AdaptiveConfig { min_rate: 10.0, max_rate: 5.0, ..base.clone() };
         assert!(AdaptiveController::new(bad_bounds).is_err());
-        let bad_backoff = AdaptiveConfig {
-            backoff_factor: 1.5,
-            ..base.clone()
-        };
+        let bad_backoff = AdaptiveConfig { backoff_factor: 1.5, ..base.clone() };
         assert!(AdaptiveController::new(bad_backoff).is_err());
-        let bad_window = AdaptiveConfig {
-            bandwidth_window: Duration::ZERO,
-            ..base.clone()
-        };
+        let bad_window = AdaptiveConfig { bandwidth_window: Duration::ZERO, ..base.clone() };
         assert!(AdaptiveController::new(bad_window).is_err());
-        let bad_plateau = AdaptiveConfig {
-            plateau_rounds: 0,
-            ..base
-        };
+        let bad_plateau = AdaptiveConfig { plateau_rounds: 0, ..base };
         assert!(AdaptiveController::new(bad_plateau).is_err());
     }
 
@@ -495,10 +420,7 @@ mod tests {
         let before = c.rate();
 
         let rate = c.on_sample(sample(100_000, 100, 10), t0 + ms(45));
-        assert!(
-            (rate - (before + 10_000.0)).abs() < 1.0,
-            "{before} -> {rate}"
-        );
+        assert!((rate - (before + 10_000.0)).abs() < 1.0, "{before} -> {rate}");
 
         let rate_same = c.on_sample(sample(100_000, 100, 10), t0 + ms(48));
         assert_eq!(rate_same, rate);
@@ -537,10 +459,7 @@ mod tests {
         let rate_after = c.on_sample(sample(100_000, 100, 10), t_probe + ms(45));
         assert_eq!(c.state(), ControlState::Steady);
         assert_eq!(c.pacing_gain(), 1.0);
-        assert!(
-            rate_after >= 2_000_000.0,
-            "应采纳探测到的更高带宽: {rate_after}"
-        );
+        assert!(rate_after >= 2_000_000.0, "应采纳探测到的更高带宽: {rate_after}");
         assert!(c.estimated_bandwidth() >= 2_000_000.0);
         assert!(rate_before_probe > 0.0);
     }
@@ -563,12 +482,7 @@ mod tests {
 
     #[test]
     fn rate_is_clamped_to_configured_bounds() {
-        let config = AdaptiveConfig {
-            max_rate: 2_000_000.0,
-            min_rate: 500_000.0,
-            additive_increase: 400_000.0,
-            ..test_config(1_000_000.0)
-        };
+        let config = AdaptiveConfig { max_rate: 2_000_000.0, min_rate: 500_000.0, additive_increase: 400_000.0, ..test_config(1_000_000.0) };
         let mut c = AdaptiveController::new(config).unwrap();
         let t0 = Instant::now();
 

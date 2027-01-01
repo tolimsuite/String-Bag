@@ -21,12 +21,7 @@ pub struct HappyEyeballsConfig {
 
 impl Default for HappyEyeballsConfig {
     fn default() -> Self {
-        Self {
-            connect_timeout: Duration::from_secs(5),
-            attempt_delay: Duration::from_millis(250),
-            prefer_ipv6: true,
-            socket_options: SocketOptions::default(),
-        }
+        Self { connect_timeout: Duration::from_secs(5), attempt_delay: Duration::from_millis(250), prefer_ipv6: true, socket_options: SocketOptions::default() }
     }
 }
 
@@ -53,10 +48,7 @@ pub fn interleave_addresses(addrs: &[SocketAddr], prefer_ipv6: bool) -> Vec<Sock
     out
 }
 
-pub fn happy_eyeballs_connect(
-    addrs: &[SocketAddr],
-    config: &HappyEyeballsConfig,
-) -> Result<(TcpStream, SocketAddr)> {
+pub fn happy_eyeballs_connect(addrs: &[SocketAddr], config: &HappyEyeballsConfig) -> Result<(TcpStream, SocketAddr)> {
     if addrs.is_empty() {
         return Err(Error::Pool("没有可用的目标地址".into()));
     }
@@ -94,9 +86,7 @@ pub fn happy_eyeballs_connect(
         }
 
         let wait = match next_launch {
-            Some(deadline) if launched < ordered.len() => {
-                deadline.saturating_duration_since(Instant::now())
-            }
+            Some(deadline) if launched < ordered.len() => deadline.saturating_duration_since(Instant::now()),
 
             _ => Duration::from_secs(60),
         };
@@ -133,12 +123,7 @@ pub fn happy_eyeballs_connect(
     Err(last_error.unwrap_or_else(|| Error::Pool("所有目标地址均连接失败".into())))
 }
 
-pub fn connect(
-    host: &str,
-    port: u16,
-    resolver: &dyn Resolver,
-    config: &HappyEyeballsConfig,
-) -> Result<(TcpStream, SocketAddr)> {
+pub fn connect(host: &str, port: u16, resolver: &dyn Resolver, config: &HappyEyeballsConfig) -> Result<(TcpStream, SocketAddr)> {
     let addrs = resolver.resolve(host, port)?;
     happy_eyeballs_connect(&addrs, config)
 }
@@ -162,10 +147,7 @@ mod tests {
         let v4b = addr("127.0.0.2", 80);
         let input = [v4a, v6a, v4b, v6b];
         assert_eq!(interleave_addresses(&input, true), vec![v6a, v4a, v6b, v4b]);
-        assert_eq!(
-            interleave_addresses(&input, false),
-            vec![v4a, v6a, v4b, v6b]
-        );
+        assert_eq!(interleave_addresses(&input, false), vec![v4a, v6a, v4b, v6b]);
         assert!(interleave_addresses(&[], true).is_empty());
     }
 
@@ -179,12 +161,7 @@ mod tests {
         let bad = closed_listener.local_addr().unwrap();
         drop(closed_listener);
 
-        let config = HappyEyeballsConfig {
-            connect_timeout: Duration::from_millis(500),
-            attempt_delay: Duration::from_millis(30),
-            prefer_ipv6: true,
-            socket_options: SocketOptions::default(),
-        };
+        let config = HappyEyeballsConfig { connect_timeout: Duration::from_millis(500), attempt_delay: Duration::from_millis(30), prefer_ipv6: true, socket_options: SocketOptions::default() };
         let (stream, peer) = happy_eyeballs_connect(&[bad, good], &config).unwrap();
         assert_eq!(peer, good);
         assert_eq!(stream.peer_addr().unwrap(), good);
@@ -199,12 +176,7 @@ mod tests {
         let a2 = l2.local_addr().unwrap();
         drop(l1);
         drop(l2);
-        let config = HappyEyeballsConfig {
-            connect_timeout: Duration::from_millis(200),
-            attempt_delay: Duration::from_millis(10),
-            prefer_ipv6: true,
-            socket_options: SocketOptions::default(),
-        };
+        let config = HappyEyeballsConfig { connect_timeout: Duration::from_millis(200), attempt_delay: Duration::from_millis(10), prefer_ipv6: true, socket_options: SocketOptions::default() };
         let err = happy_eyeballs_connect(&[a1, a2], &config).unwrap_err();
         assert!(matches!(err, Error::Io { .. }), "{err:?}");
     }
@@ -212,10 +184,7 @@ mod tests {
     #[test]
     fn happy_eyeballs_rejects_empty_address_list() {
         let cfg = HappyEyeballsConfig::default();
-        assert!(matches!(
-            happy_eyeballs_connect(&[], &cfg).unwrap_err(),
-            Error::Pool(_)
-        ));
+        assert!(matches!(happy_eyeballs_connect(&[], &cfg).unwrap_err(), Error::Pool(_)));
     }
 
     #[test]
@@ -236,12 +205,7 @@ mod tests {
             }
         });
 
-        let config = HappyEyeballsConfig {
-            connect_timeout: Duration::from_millis(300),
-            attempt_delay: Duration::from_millis(200),
-            prefer_ipv6: true,
-            socket_options: SocketOptions::default(),
-        };
+        let config = HappyEyeballsConfig { connect_timeout: Duration::from_millis(300), attempt_delay: Duration::from_millis(200), prefer_ipv6: true, socket_options: SocketOptions::default() };
         let start = Instant::now();
         let (_stream, peer) = happy_eyeballs_connect(&[good], &config).unwrap();
         assert_eq!(peer, good);

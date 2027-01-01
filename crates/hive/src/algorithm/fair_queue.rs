@@ -23,26 +23,14 @@ impl<T> Default for DeficitRoundRobin<T> {
 
 impl<T> DeficitRoundRobin<T> {
     pub fn new() -> Self {
-        Self {
-            order: Vec::new(),
-            flows: HashMap::new(),
-            cursor: 0,
-            active: None,
-        }
+        Self { order: Vec::new(), flows: HashMap::new(), cursor: 0, active: None }
     }
 
     pub fn add_flow(&mut self, name: &str, quantum: usize) -> bool {
         if self.flows.contains_key(name) {
             return false;
         }
-        self.flows.insert(
-            name.to_string(),
-            Flow {
-                quantum: quantum.max(1),
-                deficit: 0,
-                queue: VecDeque::new(),
-            },
-        );
+        self.flows.insert(name.to_string(), Flow { quantum: quantum.max(1), deficit: 0, queue: VecDeque::new() });
         self.order.push(name.to_string());
         true
     }

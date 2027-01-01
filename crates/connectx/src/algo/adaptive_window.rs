@@ -51,31 +51,21 @@ impl AdaptiveWindowConfig {
             return Err(Error::InvalidConfig("min_window 至少为 1".into()));
         }
         if self.min_window > self.max_window {
-            return Err(Error::InvalidConfig(
-                "min_window 不能大于 max_window".into(),
-            ));
+            return Err(Error::InvalidConfig("min_window 不能大于 max_window".into()));
         }
         if self.initial_window < self.min_window || self.initial_window > self.max_window {
-            return Err(Error::InvalidConfig(
-                "initial_window 必须在 [min_window, max_window] 范围内".into(),
-            ));
+            return Err(Error::InvalidConfig("initial_window 必须在 [min_window, max_window] 范围内".into()));
         }
         if self.additive_increase == 0 {
             return Err(Error::InvalidConfig("additive_increase 至少为 1".into()));
         }
-        for (name, factor) in [
-            ("backoff_factor", self.backoff_factor),
-            ("error_backoff_factor", self.error_backoff_factor),
-            ("delay_backoff_factor", self.delay_backoff_factor),
-        ] {
+        for (name, factor) in [("backoff_factor", self.backoff_factor), ("error_backoff_factor", self.error_backoff_factor), ("delay_backoff_factor", self.delay_backoff_factor)] {
             if !(factor > 0.0 && factor < 1.0) {
                 return Err(Error::InvalidConfig(format!("{name} 必须在 (0, 1) 区间")));
             }
         }
         if !self.target_queue_ratio.is_finite() || self.target_queue_ratio < 0.0 {
-            return Err(Error::InvalidConfig(
-                "target_queue_ratio 必须为非负有限数".into(),
-            ));
+            return Err(Error::InvalidConfig("target_queue_ratio 必须为非负有限数".into()));
         }
         if self.rtt_window.is_zero() {
             return Err(Error::InvalidConfig("rtt_window 必须大于 0".into()));
@@ -127,15 +117,7 @@ impl AdaptiveWindow {
         config.validate()?;
         let rtt = RttEstimator::new(config.rtt_window);
         let window = config.initial_window;
-        Ok(Self {
-            config,
-            rtt,
-            window,
-            state: WindowState::SlowStart,
-            last_adjust: None,
-            successes: 0,
-            failures: 0,
-        })
+        Ok(Self { config, rtt, window, state: WindowState::SlowStart, last_adjust: None, successes: 0, failures: 0 })
     }
 
     pub fn config(&self) -> &AdaptiveWindowConfig {
@@ -170,14 +152,8 @@ impl AdaptiveWindow {
         self.rtt.sample(rtt_sample, now);
         self.successes += 1;
 
-        let round = self
-            .rtt
-            .srtt()
-            .filter(|d| !d.is_zero())
-            .unwrap_or(Duration::from_millis(1));
-        let round_ready = self
-            .last_adjust
-            .is_none_or(|t| now.saturating_duration_since(t) >= round);
+        let round = self.rtt.srtt().filter(|d| !d.is_zero()).unwrap_or(Duration::from_millis(1));
+        let round_ready = self.last_adjust.is_none_or(|t| now.saturating_duration_since(t) >= round);
         if !round_ready {
             return self.window;
         }
@@ -211,11 +187,7 @@ impl AdaptiveWindow {
 
     pub fn on_failure(&mut self, timed_out: bool, now: Instant) -> usize {
         self.failures += 1;
-        let factor = if timed_out {
-            self.config.backoff_factor
-        } else {
-            self.config.error_backoff_factor
-        };
+        let factor = if timed_out { self.config.backoff_factor } else { self.config.error_backoff_factor };
         let old = self.window;
         let mut next = ((old as f64) * factor).floor() as usize;
         if next >= old && old > self.config.min_window {
@@ -279,14 +251,7 @@ impl Drop for Permit<'_> {
 impl AdaptiveLimiter {
     pub fn new(config: AdaptiveWindowConfig) -> Result<Self> {
         let window = AdaptiveWindow::new(config)?;
-        Ok(Self {
-            state: Mutex::new(LimiterState {
-                window,
-                in_flight: 0,
-                waiting: 0,
-            }),
-            available: Condvar::new(),
-        })
+        Ok(Self { state: Mutex::new(LimiterState { window, in_flight: 0, waiting: 0 }), available: Condvar::new() })
     }
 
     pub fn acquire(&self) -> Permit<'_> {
@@ -298,10 +263,7 @@ impl AdaptiveLimiter {
                 return Permit { limiter: self };
             }
             guard.waiting += 1;
-            guard = self
-                .available
-                .wait(guard)
-                .unwrap_or_else(|e| e.into_inner());
+            guard = self.available.wait(guard).unwrap_or_else(|e| e.into_inner());
             guard.waiting -= 1;
         }
     }
@@ -333,18 +295,11 @@ impl AdaptiveLimiter {
     }
 
     pub fn window(&self) -> usize {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .window
-            .window()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).window.window()
     }
 
     pub fn in_flight(&self) -> usize {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .in_flight
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).in_flight
     }
 
     pub fn waiting(&self) -> usize {
@@ -352,20 +307,11 @@ impl AdaptiveLimiter {
     }
 
     pub fn state(&self) -> WindowState {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .window
-            .state()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).window.state()
     }
 
     pub fn config(&self) -> AdaptiveWindowConfig {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .window
-            .config()
-            .clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).window.config().clone()
     }
 
     pub fn stats(&self) -> WindowStats {
@@ -404,57 +350,25 @@ mod tests {
         assert_eq!(AdaptiveWindowConfig::default().max_window, 64);
         assert_eq!(AdaptiveWindowConfig::default().min_window, 1);
 
-        let bad = AdaptiveWindowConfig {
-            initial_window: 0,
-            ..AdaptiveWindowConfig::default()
-        };
-        assert!(matches!(
-            AdaptiveWindow::new(bad).unwrap_err(),
-            Error::InvalidConfig(_)
-        ));
-        let bad = AdaptiveWindowConfig {
-            min_window: 0,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { initial_window: 0, ..AdaptiveWindowConfig::default() };
+        assert!(matches!(AdaptiveWindow::new(bad).unwrap_err(), Error::InvalidConfig(_)));
+        let bad = AdaptiveWindowConfig { min_window: 0, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
-        let bad = AdaptiveWindowConfig {
-            min_window: 10,
-            max_window: 5,
-            initial_window: 7,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { min_window: 10, max_window: 5, initial_window: 7, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
-        let bad = AdaptiveWindowConfig {
-            initial_window: 100,
-            max_window: 10,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { initial_window: 100, max_window: 10, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
-        let bad = AdaptiveWindowConfig {
-            backoff_factor: 1.2,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { backoff_factor: 1.2, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
-        let bad = AdaptiveWindowConfig {
-            additive_increase: 0,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { additive_increase: 0, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
-        let bad = AdaptiveWindowConfig {
-            target_queue_ratio: -0.1,
-            ..AdaptiveWindowConfig::default()
-        };
+        let bad = AdaptiveWindowConfig { target_queue_ratio: -0.1, ..AdaptiveWindowConfig::default() };
         assert!(AdaptiveWindow::new(bad).is_err());
     }
 
     #[test]
     fn slow_start_grows_each_round_and_enters_steady_at_max() {
-        let config = AdaptiveWindowConfig {
-            initial_window: 4,
-            min_window: 1,
-            max_window: 32,
-            ..AdaptiveWindowConfig::new(4)
-        };
+        let config = AdaptiveWindowConfig { initial_window: 4, min_window: 1, max_window: 32, ..AdaptiveWindowConfig::new(4) };
         let mut w = AdaptiveWindow::new(config).unwrap();
         assert_eq!(w.window(), 4);
         assert_eq!(w.state(), WindowState::SlowStart);
@@ -526,12 +440,7 @@ mod tests {
 
         assert_eq!(w.on_success(ms(5), t0 + ms(100)), 2);
 
-        let mut w = AdaptiveWindow::new(AdaptiveWindowConfig {
-            initial_window: 4,
-            max_window: 4,
-            ..AdaptiveWindowConfig::new(4)
-        })
-        .unwrap();
+        let mut w = AdaptiveWindow::new(AdaptiveWindowConfig { initial_window: 4, max_window: 4, ..AdaptiveWindowConfig::new(4) }).unwrap();
         assert_eq!(w.on_success(ms(5), t0), 4);
         assert_eq!(w.state(), WindowState::Steady);
     }
@@ -554,14 +463,7 @@ mod tests {
 
     #[test]
     fn limiter_blocks_until_permit_released() {
-        let limiter = Arc::new(
-            AdaptiveLimiter::new(AdaptiveWindowConfig {
-                initial_window: 2,
-                max_window: 2,
-                ..AdaptiveWindowConfig::new(2)
-            })
-            .unwrap(),
-        );
+        let limiter = Arc::new(AdaptiveLimiter::new(AdaptiveWindowConfig { initial_window: 2, max_window: 2, ..AdaptiveWindowConfig::new(2) }).unwrap());
         let p1 = limiter.acquire();
         let p2 = limiter.acquire();
         assert_eq!(limiter.in_flight(), 2);
@@ -586,14 +488,7 @@ mod tests {
 
     #[test]
     fn limiter_grows_window_and_wakes_waiters() {
-        let limiter = Arc::new(
-            AdaptiveLimiter::new(AdaptiveWindowConfig {
-                initial_window: 1,
-                max_window: 4,
-                ..AdaptiveWindowConfig::new(1)
-            })
-            .unwrap(),
-        );
+        let limiter = Arc::new(AdaptiveLimiter::new(AdaptiveWindowConfig { initial_window: 1, max_window: 4, ..AdaptiveWindowConfig::new(1) }).unwrap());
         let permit = limiter.try_acquire().unwrap();
         let limiter2 = Arc::clone(&limiter);
         let handle = thread::spawn(move || {

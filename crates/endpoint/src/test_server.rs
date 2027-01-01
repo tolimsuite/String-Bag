@@ -103,25 +103,18 @@ impl MockServer {
         let thread_stop = Arc::clone(&stop);
         let shared = Arc::new(Mutex::new(state));
         let thread_shared = Arc::clone(&shared);
-        let join = thread::Builder::new()
-            .name("endpoint-mock-server".to_string())
-            .spawn(move || {
-                while !thread_stop.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok((stream, _)) => handle_connection(stream, &thread_shared),
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(5));
-                        }
-                        Err(_) => break,
+        let join = thread::Builder::new().name("endpoint-mock-server".to_string()).spawn(move || {
+            while !thread_stop.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, _)) => handle_connection(stream, &thread_shared),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
                     }
+                    Err(_) => break,
                 }
-            })?;
-        Ok(Self {
-            addr,
-            stop,
-            join: Some(join),
-            state: shared,
-        })
+            }
+        })?;
+        Ok(Self { addr, stop, join: Some(join), state: shared })
     }
 
     pub(crate) fn url(&self) -> String {
@@ -161,10 +154,7 @@ struct MockResponse {
 }
 
 fn json_response(status: u16, value: Value) -> MockResponse {
-    MockResponse {
-        status,
-        body: value.to_string(),
-    }
+    MockResponse { status, body: value.to_string() }
 }
 
 fn handle_connection(mut stream: TcpStream, state: &Arc<Mutex<MockState>>) {
@@ -185,12 +175,7 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<Mutex<MockState>>) {
         503 => "Service Unavailable",
         _ => "OK",
     };
-    let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        response.status,
-        reason,
-        response.body.len()
-    );
+    let header = format!("HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.status, reason, response.body.len());
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(response.body.as_bytes());
     let _ = stream.flush();
@@ -231,10 +216,7 @@ fn read_request(stream: &mut TcpStream) -> Option<MockRequest> {
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
         }
     }
-    let content_length = headers
-        .get("content-length")
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(0);
+    let content_length = headers.get("content-length").and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
     let body_start = header_end + 4;
     while buffer.len() < body_start + content_length {
         match stream.read(&mut chunk) {
@@ -245,30 +227,20 @@ fn read_request(stream: &mut TcpStream) -> Option<MockRequest> {
     }
     let body_end = buffer.len().min(body_start + content_length);
     let body = buffer[body_start..body_end].to_vec();
-    Some(MockRequest {
-        method,
-        path,
-        headers,
-        body,
-    })
+    Some(MockRequest { method, path, headers, body })
 }
 
 fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockResponse {
     let body_json: Option<Value> = serde_json::from_slice(&request.body).ok();
     let mut guard = state.lock().unwrap_or_else(|error| error.into_inner());
-    guard
-        .requests
-        .push((request.method.clone(), request.path.clone()));
+    guard.requests.push((request.method.clone(), request.path.clone()));
 
     if request.method == "POST" && request.path == "/agent/register" {
         if let Some(body) = body_json.clone() {
             guard.register_requests.push(body);
         }
         if guard.register_status != 200 {
-            return json_response(
-                guard.register_status,
-                json!({"code": guard.register_error_code}),
-            );
+            return json_response(guard.register_status, json!({"code": guard.register_error_code}));
         }
         return json_response(
             200,
@@ -286,10 +258,7 @@ fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockRespons
     }
 
     let expected_authorization = format!("Bearer {}", guard.device_token);
-    let authorized = request
-        .headers
-        .get("authorization")
-        .is_some_and(|value| value == &expected_authorization);
+    let authorized = request.headers.get("authorization").is_some_and(|value| value == &expected_authorization);
     if !authorized {
         return json_response(401, json!({"code": "UNAUTHORIZED"}));
     }
@@ -298,18 +267,12 @@ fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockRespons
         if let Some(body) = body_json {
             guard.heartbeat_requests.push(body);
         }
-        return json_response(
-            200,
-            json!({"ok": true, "serverTime": "2026-12-30T09:00:00Z"}),
-        );
+        return json_response(200, json!({"ok": true, "serverTime": "2026-12-30T09:00:00Z"}));
     }
     if request.method == "GET" && request.path == "/agent/control" {
         guard.control_requests += 1;
         let commands = std::mem::take(&mut guard.commands);
-        let binding = guard
-            .control_binding
-            .clone()
-            .unwrap_or_else(|| guard.binding.clone());
+        let binding = guard.control_binding.clone().unwrap_or_else(|| guard.binding.clone());
         return json_response(
             200,
             json!({
@@ -330,12 +293,7 @@ fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockRespons
         if guard.events_status != 200 {
             return json_response(400, json!({"code": "INVALID_AGENT_EVENTS"}));
         }
-        let events = body_json
-            .as_ref()
-            .and_then(|value| value.get("events"))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let events = body_json.as_ref().and_then(|value| value.get("events")).and_then(Value::as_array).cloned().unwrap_or_default();
         let count = events.len();
         guard.event_batches.push(events.clone());
         guard.events.extend(events);
@@ -343,18 +301,10 @@ fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockRespons
     }
     if request.method == "POST" && request.path == "/agent/screenshots" {
         if guard.screenshots_status != 200 && guard.screenshots_status != 201 {
-            return json_response(
-                guard.screenshots_status,
-                json!({"code": "INVALID_AGENT_SCREENSHOT"}),
-            );
+            return json_response(guard.screenshots_status, json!({"code": "INVALID_AGENT_SCREENSHOT"}));
         }
         let status = guard.screenshots_status;
-        let frame_id = body_json
-            .as_ref()
-            .and_then(|value| value.get("frameId"))
-            .and_then(Value::as_str)
-            .unwrap_or("missing")
-            .to_string();
+        let frame_id = body_json.as_ref().and_then(|value| value.get("frameId")).and_then(Value::as_str).unwrap_or("missing").to_string();
         if let Some(body) = body_json {
             guard.screenshots.push(body);
         }
@@ -367,25 +317,14 @@ fn dispatch(request: &MockRequest, state: &Arc<Mutex<MockState>>) -> MockRespons
             }),
         );
     }
-    if request.method == "POST"
-        && request.path.starts_with("/agent/commands/")
-        && request.path.ends_with("/result")
-    {
-        let command_id = request
-            .path
-            .trim_start_matches("/agent/commands/")
-            .trim_end_matches("/result")
-            .to_string();
-        guard
-            .command_results
-            .push((command_id, body_json.unwrap_or_else(|| json!({}))));
+    if request.method == "POST" && request.path.starts_with("/agent/commands/") && request.path.ends_with("/result") {
+        let command_id = request.path.trim_start_matches("/agent/commands/").trim_end_matches("/result").to_string();
+        guard.command_results.push((command_id, body_json.unwrap_or_else(|| json!({}))));
         return json_response(200, json!({"ok": true}));
     }
     json_response(404, json!({"code": "NOT_FOUND"}))
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    haystack.windows(needle.len()).position(|window| window == needle)
 }

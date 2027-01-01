@@ -14,9 +14,7 @@ impl BufferPool {
     }
 
     pub fn get(&self) -> BytesMut {
-        self.pool
-            .pop()
-            .unwrap_or_else(|| BytesMut::zeroed(self.buf_size))
+        self.pool.pop().unwrap_or_else(|| BytesMut::zeroed(self.buf_size))
     }
 
     pub fn put(&self, buf: BytesMut) {
