@@ -9,15 +9,15 @@ These rules apply when drafting or creating a pull request.
 
 ## Content
 
-- Describe what changed, the affected packages (`crates/hive`, `crates/connectx`, `vendor/nest`, `vendor/trochilus`, `vendor/queen`, `core`, or frontend), verification performed, and any migration or compatibility step.
-- Report only checks that were actually run.
+- Describe what changed, the affected packages (`crates/{hive,connectx,endpoint,engine,motion,shapes,compose,core,platform,shell}` or `vendor/{nest,trochilus,queen}`), verification performed, and any migration/compatibility step.
+- Report only checks that were actually run, distinguishing host checks from Windows-target checks and native Windows runtime verification.
 - Keep the pull request focused on one problem.
-- Frontend changes must be separated from backend and core changes unless the task explicitly asks for both.
+- Note that AI features stay removed, the network optimization island uses live engine telemetry, and reporting remains forced on with no UI controls.
 
 ## Merging
 
-- Keep the `main` branch linear. Merge with rebase, or with squash when the branch carries fixups or review noise. Never merge with a merge commit.
-- Do not merge the base branch into a pull request branch to update it. Rebase the branch onto the latest `main` instead.
-- Resolve conflicts on the branch, push, wait for every required check to pass, and then merge.
-- Delete the head branch after the merge; do not leave stale local or remote branches.
-- Do not repair history with a force push after the fact. Keep the merge linear from the start and verify the result with `git log --first-parent`.
+- Keep `main` linear. Merge with rebase, or squash when the branch carries fixups/review noise. Never merge with a merge commit.
+- Do not merge the base branch into a pull request branch to update it. Rebase onto the latest `main` instead.
+- Resolve conflicts on the branch, push, wait for every required check to pass, then merge.
+- Delete the head branch after merge; do not leave stale local/remote branches.
+- Do not repair history with a force push; keep the merge linear from the start and verify with `git log --first-parent`.

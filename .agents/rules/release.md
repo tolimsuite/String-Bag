@@ -4,8 +4,8 @@ These rules apply when changing versions, tags, build artifacts, or release meta
 
 ## Versioning
 
-- Package versions are declared in `crates/hive/Cargo.toml`, `crates/connectx/Cargo.toml`, `vendor/queen/Cargo.toml`, and `core/Cargo.toml`. Keep them aligned when releasing.
-- Do not hardcode version strings outside package manifests unless they are exposed at runtime through the package metadata.
+- The root `Cargo.toml` `[workspace.package].version` is the version source for the Smooth-derived crates (`smooth-*`). Package manifests in `crates/hive`, `crates/connectx`, `crates/endpoint`, and `crates/engine` declare their own versions; keep them aligned when releasing.
+- Do not hardcode version strings outside package manifests unless exposed at runtime via package metadata.
 
 ## Release Workflow
 
@@ -15,8 +15,8 @@ These rules apply when changing versions, tags, build artifacts, or release meta
 
 ## Build Artifacts
 
-- Do not commit build output (`target/`, `dist/`, `node_modules/`) or generated lockfile noise outside the intended package manifests.
-- Frontend and backend artifacts are built separately; backend/core commits must not include frontend build output.
+- Do not commit build output (`target/`) or generated lockfile noise outside the root `Cargo.lock`.
+- The Windows native shell binary `string-bag-smooth` is built from `crates/shell`. There is no web frontend artifact.
 
 ## Review
 

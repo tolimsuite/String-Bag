@@ -4,10 +4,11 @@ These rules apply to all test changes.
 
 ## Required Coverage
 
-- Add or update tests for every behavior change. A bug fix must include a regression test that demonstrates the failure.
+- Add or update tests for every behavior change. A bug fix must include a regression test demonstrating the failure.
 - Do not weaken, delete, or skip a test merely to make a build pass.
 - Treat smoke tests and wiring checks as wiring checks, not as coverage for application behavior.
-- Cover the failure paths of boundaries: invalid input, missing resources, conflicts, and permission denials.
+- Cover failure paths of boundaries: invalid input, missing resources, conflicts, permission denials, and reporting-disable attempts.
+- AI removal must not leave orphaned tests; remove AI-only tests with their features and keep coverage for the remaining behavior.
 
 ## Test Design
 
@@ -18,19 +19,21 @@ These rules apply to all test changes.
 - Keep tests deterministic and independent. Do not depend on execution order, wall-clock time, shared mutable files, or a live external network.
 - Network tests use loopback (`127.0.0.1`) or in-memory transport only; never call third-party online APIs.
 - Do not use sleep-based waiting when an observable condition can be polled; use bounded timeouts for the few timing-sensitive cases.
-- Tests must not weaken security controls: do not disable TLS verification, authorization checks, or sandboxing to make a test pass.
+- Tests must not weaken security controls.
+- Do not run tests that replace the real Windows taskbar or change host system settings; isolate taskbar/guard/settings logic with pure unit tests or temporary files.
+- Tests that exercise the macOS-only environment (legacy tuning code) must stay cfg-gated; the shell targets Windows 11.
 
 ## Assertions
 
 - Assert observable behavior instead of private implementation details.
-- Test one logical behavior per test. Multiple assertions are allowed when they describe that behavior.
+- Test one logical behavior per test; multiple assertions are allowed when they describe that behavior.
 - Assert the specific value or error. Do not use a bare not-null assertion as the only outcome check.
 
 ## Verification
 
-- The full repository verification command is `bash scripts/verify-all.sh`; it runs formatting checks, Clippy with warnings denied, and tests for `crates/hive`, `crates/connectx`, `vendor/queen`, and `core`.
+- The full repository verification command is `bash scripts/verify-all.sh`; it runs `cargo fmt --all -- --check`, host clippy/tests for the cross-platform crates (`hive`, `connectx`, `endpoint`, `engine`, `smooth-core`, `smooth-motion`, `smooth-shapes`), and Windows-target clippy/check for `smooth-shell`, `smooth-platform`, and `smooth-compose`.
 - A focused subset is useful during development but does not replace the full suite.
-- Report any test that could not run and why. Never present an unexecuted test as passing.
+- Report any test/check that could not run and why (for example native Windows runtime testing). Never present an unexecuted check as passing.
 
 ## Task Completion
 

@@ -5,7 +5,7 @@ description: Use when you have a spec or requirements for a multi-step task, bef
 
 # Writing Plans
 
-> **Project adaptation:** Read `AGENTS.md` and the applicable `.agents/rules/*.md` before planning. Use this repository's real stack and commands (Rust crates under `crates/hive` and `crates/connectx`, C/C++/Rust vendor packages under `vendor/`, Tauri backend under `core/`, and the React 19 + Umi Max 4 frontend under `src/`); the Python/pytest snippets below only illustrate a plan's shape and must not be copied as project tooling. Save plans to `.agents/plans/YYYY-MM-DD-<feature-name>.md` and do not commit plans unless the user explicitly asks. Do not commit unless the user explicitly asks; replace every Commit step with a verification checkpoint.
+> **Project adaptation:** Read `AGENTS.md` and the applicable `.agents/rules/*.md` before planning. Use this repository's real stack and commands (the Smooth-derived native Windows shell under `crates/{motion,shapes,compose,core,platform,shell}`, the runtime under `crates/engine`, endpoint agent under `crates/endpoint`, network crates under `crates/{hive,connectx}`, and C/C++/Rust vendor packages under `vendor/`); the Python/pytest snippets below only illustrate a plan's shape and must not be copied as project tooling. Save plans to `.agents/plans/YYYY-MM-DD-<feature-name>.md` and do not commit plans unless the user explicitly asks. Do not commit unless the user explicitly asks; replace every Commit step with a verification checkpoint.
 
 ## Overview
 

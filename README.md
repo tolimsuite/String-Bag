@@ -1,111 +1,92 @@
 # String-Bag
 
-String-Bag 是一个以 **C / C++ / Rust 三语言**构建的跨平台（Windows / macOS / Linux）桌面终端：既提供本地网络加速（Rust 网络内核 `hive` 与连接引擎 `connectx`，并通过 `vendor/` 下的三个包调用 C 与 C++ 核心能力），也内置后台静默运行的终端安全管理与防泄密 Agent（`crates/endpoint`），可与自建 **Insight** 后端绑定，用于直播间或员工电脑的统一管理。
+String-Bag 是基于 **Smooth**（`smooth-main`）改造的原生桌面任务栏/Dock 应用：Windows 10/11 使用 Direct2D/DirectComposition/DirectWrite 原生壳，macOS/Linux 使用共享 Smooth 视图的 `winit` 可移植宿主。界面、组件、动效与交互逻辑保持 Smooth 原实现，仅将 AI 额度显示替换为网络性能优化动态岛/面板，并强制开启终端监测上报。
 
-终端安全能力对应：
+## 改造范围
 
-- 终端状态一目了然：设备编号自动登记、在线心跳、绑定员工或直播间、权限与最近事件集中展示。
-- 关键过程可查询：应用/窗口活动、进程快照、工作沟通应用记录、上网行为（浏览器窗口与连接引擎 HTTP/DNS 活动）。
-- 降低数据泄露风险 / 文件防泄密：剪贴板敏感内容检测与可选阻断、敏感文件变动监控、可移动存储写入告警。
-- 上网行为与按域名阻断：记录浏览器窗口及连接引擎 HTTP/DNS 请求；**无需浏览器扩展**，直接只读解析本地浏览器历史数据库（Chrome / Edge / Brave / Chromium / Vivaldi / Opera / Arc / QQ/360/搜狗等 Chromium 系、Firefox / Zen / Waterfox / LibreWolf / Floorp、macOS Safari），首次运行全量导入历史访问记录，之后增量同步（网址、标题、域名、访问时间、停留时长、访问方式）；同时被动采集本机已建立的 TCP 联网连接并关联进程（macOS `lsof`、Linux `ss` / `/proc/net/tcp`、Windows `netstat -ano`），可查看其他软件连接了哪些远程地址。按阻断域名/允许域名策略在连接引擎、DNS 解析、预连接、拨号与诊断目标上执行阻断并上报事件；浏览器窗口命中阻断域名时记录告警事件（不修改系统 DNS/hosts/路由/代理配置）。
-- 屏幕录像：按策略或远程指令采集录像帧，并在 Insight 中按时间线回放（实时屏幕监控已按需求移除）。
-- 远程协助：Insight 管理端可下发消息通知、开始/停止录像等指令，并查看指令执行结果。
-- 安静驻留：默认静默启动到系统托盘、关闭窗口最小化到托盘、支持开机自启，界面精简为概览、终端监控、安全防护、设置四个页面；网络加速保留在概览页并可继续通过隐藏的原有高级页面访问。
+- **界面 1:1 复用 Smooth**：保留 `crates/{motion,shapes,compose,core,platform,shell}` 的 Smooth 原生 Direct2D / DirectComposition / DirectWrite 绘制、玻璃材质、弹簧/合成器动效、输入与交互逻辑、开始菜单、快捷设置、通知、剪贴板暂存、媒体、日历、托盘、系统监控与设置页。
+- **移除 AI 功能**：删除 AI 额度的 ring/面板/设置页、Claude/Codex/Copilot/OpenCode/Orca/T3 Code/Antigravity 集成、AI 状态栏钩子与查询；原 AI 岛位置改为**网络性能优化岛**（实时波形、上下行速率、RTT、优化轮次、健康/待授权、加速比），点击打开同风格详情面板；不改变其他组件行为。
+- **移除旧桌面壳与 Web 前端**：仓库不包含旧桌面壳、Umi/React、Bun/Node 依赖与构建产物。
+- **上报信息强制开启且不可见**：终端 Agent 的 `enabled` 在配置归一化、加载回写与保存时强制为 true；应用启动即上报，界面中没有任何查看/关闭上报的页面或开关，也不存在 AI/监控/上报页面。
+- **Windows 10 与 Windows 11 并存**：两个版本均为完整支持目标（最低 Windows 10 2004 / build 19041）。仅在系统 API 层按 build 选择等价实现（Win10 使用 Wallpaper 玻璃、Start 布局 XML、直接通知数据库；Win11 使用 HostBackdrop、现代 Start JSON），不裁剪组件、不降级到另一套壳。
+- **跨平台说明**：Windows 10/11 保留完整 Smooth 原生平台层。非 Windows 使用 `crates/shell/src/portable` 宿主（`winit` 窗口与输入）、`crates/compose/src/soft` 软件绘制（tiny-skia + cosmic-text）和 `crates/platform/src/soft` 平台能力，所有视图仍复用 `crates/shell/src/views`，不另起 UI 工具包。macOS 支持 Dock 隐藏与守护恢复、单实例锁、Dock 区域可见工作区、每屏独立栏、全屏自动隐藏与不激活应用的悬浮窗；玻璃效果保持 Smooth 原有的半透明 tint + rim + 阴影绘制，Linux 支持 `softbuffer` 软件呈现并在 X11 透明 visual 中保留 alpha。托盘、通知中心读取、OCR、定位、SQLite 通知库等系统集成受限，使用降级实现。
 
 ## 目录结构
 
 ```
 String-Bag/
 ├─ crates/
-│  ├─ hive/                 # Rust 网络内核：自研算法、TCP 调优、测量、QoS、vendor 桥接
-│  ├─ connectx/             # Rust 连接引擎：连接池、HTTP/1.1、CX-AWC、KCP/vendor 适配
-│  └─ endpoint/             # 终端安全 Agent：采集、DLP、离线队列、屏幕快照/录像帧、Insight 同步
-├─ vendor/
-│  ├─ nest/                 # C 包：KCP C 核心 + msquic/netfast 库源码
-│  │  └─ src/{nest.h,nest.c,kcp/,quic/,stack/}
-│  ├─ trochilus/            # C++ 包：brynet + xtcp 库源码 + C ABI 桥接
-│  │  └─ src/{trochilus.h,trochilus.cpp,net/,stack/}
-│  └─ queen/                # Rust 包：拥塞控制 + KCP 核心 + QUIC 库源码
-│     ├─ Cargo.toml
-│     └─ src/{lib.rs,congestion/,kcp/,quic/,transport/}
-├─ core/                    # Tauri 2 后端（Rust）
-├─ src/                     # 前端（Umi Max + Ant Design 6 + GSAP）
-│  ├─ modules/device-overview/ # 概览（终端身份 / 绑定 / 实时状态 / 防护统计 / 加速开关）
-│  ├─ modules/monitor/      # 终端监控（录像状态、应用与沟通、进程、上网行为）
-│  ├─ modules/security/     # 安全防护（DLP 告警与本地策略）
-│  ├─ modules/settings/     # 设置（Insight 接入、后台静默/自启、采集策略）
-│  ├─ modules/device/       # 终端共享类型、命令封装、轮询 hooks、文案
-│  ├─ modules/overview/     # 旧版网络加速概览（隐藏路由，仍可访问）
-│  ├─ modules/requests/     # 请求（隐藏路由）
-│  ├─ modules/config/       # 配置（隐藏路由）
-│  ├─ modules/traffic/      # 流量统计（隐藏路由）
-│  ├─ modules/tools/        # 工具（隐藏路由）
-│  ├─ layouts/              # 布局（basic-layout / menu / style / 页面切换动效）
-│  ├─ components/           # 公共组件库（SurfaceCard / PageHeader / PillTabs / StatTile / KeyValuePanel / AnimatedNumber / Reveal / PageTransition / ContextMenu / Sparkline 等）
-│  ├─ hooks/                # 公共 hooks（use-traffic-meter）
-│  ├─ constant/             # 全局常量与枚举
-│  ├─ locales/              # 全局中英文文案 + 合并各模块局部文案
-│  ├─ styles/               # 全局样式
-│  ├─ utils/                # 公共工具（格式化 / 流量序列 / 剪贴板 / 错误）
-│  ├─ requests.ts           # Tauri 命令调用封装
-│  ├─ system-config.ts      # 系统品牌配置
-│  ├─ app.tsx               # 运行时配置（antd 主题、错误边界）
-│  ├─ loading.tsx           # 路由加载组件
-│  └─ typings.d.ts
-├─ config/{config.ts,routes.tsx}  # Umi 配置与路由
-└─ package.json / tsconfig.json / bun.lock
+│  ├─ motion/      # Smooth 动效：可中断弹簧与 motion tokens（MIT OR Apache-2.0）
+│  ├─ shapes/      # Smooth 颜色、壁纸取色与矩形（MIT OR Apache-2.0）
+│  ├─ compose/     # Smooth 玻璃、阴影、文字与 Direct2D/DirectComposition 绘制；soft/ 为 tiny-skia 软件后端
+│  ├─ core/        # smooth-core：配置、布局、日期、搜索、解析与数据模型
+│  ├─ platform/    # smooth-platform：Windows 平台能力；soft/ 为 macOS/Linux 平台实现
+│  ├─ shell/       # smooth-shell：视图、输入、渲染、守护与还原（二进制 string-bag-smooth）；portable/ 为跨平台宿主
+│  ├─ engine/      # String-Bag 非 UI 运行时：actions、AppState、Engine、BoostMonitor
+│  ├─ endpoint/    # 终端安全 Agent：采集、DLP、离线队列、Insight 上报（强制 enabled）
+│  ├─ hive/        # Rust 网络内核：算法、TCP 调优、测量、QoS、vendor 桥接
+│  └─ connectx/    # Rust 连接引擎：连接池、HTTP/1.1、CX-AWC、KCP/vendor 适配
+├─ vendor/{nest,trochilus,queen}
+├─ docs/           # Smooth 设计文档与截图
+├─ scripts/verify-all.sh
+├─ Cargo.toml
+├─ LICENSE         # GNU GPL v3（Smooth 派生部分）
+└─ AGENTS.md
 ```
 
-## 三语言核心与调用关系
+## 构建与运行（Windows 10 2004+ / Windows 11）
 
-| 包 | 语言 | 已编译接入 | 说明 |
-|---|---|---|---|
-| `vendor/nest` | C11 | KCP（`ikcp`）、msquic 适配（Toeplitz、滑动窗口极值、Range 系列）、netfast 适配（hash/list/rb_tree/trie/queue/log/ip_metrics） | 供 `hive::transport::KcpSession`、`hive::vendor::nest` 调用；其余 msquic/netfast 源码保留在 `src/quic`、`src/stack` |
-| `vendor/trochilus` | C++17 | brynet 回环回显 + xtcp 全部源文件（30 个 `.cpp`，真实握手/收发自检） | 供 `hive::vendor::trochilus` 调用 |
-| `vendor/queen` | Rust | `congestion`、`kcp`、`kcp_io`、`kcp2_std`、`kcp2_embassy`、tquic/quiche 纯 Rust 模块（ranges/window/timer_queue、minmax/buffers/flowcontrol/rand） | 供 `hive`、`connectx` 直接依赖；其余 tquic/quiche 完整栈源码保留在 `src/quic` |
+需要 Rust stable（1.90+）与 Visual Studio C++ 构建工具（MSVC）。
 
-`core/`（Tauri 后端）通过 `actions/` 下的 13 个模块（system、overview、acceleration、vendor、tuning、diagnostics、algorithm、qos、data、network、kcp、transport、endpoint）暴露 Tauri 命令，覆盖 `hive` 与 `connectx` 的全部功能，并调用三个 vendor 包的自检。`endpoint` 模块提供 `endpoint_status`、`endpoint_config`、`endpoint_save_config`、`endpoint_start`、`endpoint_stop`、`endpoint_sync_now`、`endpoint_recent_events` 命令，台账与采集策略来自 Insight；所有 HTTP/DNS/预连接/拨号/诊断出站命令都会先按域名阻断策略校验；后台线程会把连接引擎新产生的 HTTP/DNS 活动转发给终端 Agent 作为上网行为事件。`overview_snapshot` 汇总本应用进程内存、系统网络计数器、本地 IP、运行时长以及最近的 HTTP / DNS 活动。`start_acceleration` 先采集调优快照再应用默认调优方案并启动优化线程：加速期间每 2 秒循环执行 vendor 自检、diagnostics 回环探测/吞吐、algorithm（RTT/带宽/自适应控制）、qos、data（gzip 压缩往返）、network、kcp、transport 自检与演示，并根据延迟压力在 `throughput` 与 `low_latency` 调优方案之间自动切换；若系统调优需要管理员授权但未完成，会话仍以 `pending_authorization` 保持运行（用户态引擎加速立即生效），`elevate_acceleration` 可在不停止会话的情况下重新发起授权并补齐系统参数；`stop_acceleration` 停止线程并按快照回滚。macOS 非 root 时，加速开关与配置页的应用/回滚都会先校验参数，再把写入合并成一次 `sysctl -w`，优先通过 `Security.framework` 的 `AuthorizationExecuteWithPrivileges` 弹出系统管理员授权框，失败时回退到 `osascript` 的 `with administrator privileges`，写入后带重试校验实际值；取消授权会返回明确提示，后台自动切换方案不会弹授权框，而是跳过并记录 `last_error`。
+```powershell
+cargo build --release -p smooth-shell
+# 产物：target\release\string-bag-smooth.exe
 
-- `hive` 通过 `build.rs`（`cc` crate）编译链接 `vendor/nest`（C）与 `vendor/trochilus`（C++），并依赖 `vendor/queen`（Rust）；对外提供 `hive::vendor::{nest,trochilus,queen}` 与 `hive::transport::kcp`。
-- `connectx` 直接依赖 `vendor/queen`（`algo::vendor_cc` 统一封装 Reno/Cubic/BBR），并通过 `hive` 调用 `vendor/nest`（KCP）与 `vendor/trochilus`（C++ 回环）；`connectx::vendor::self_check()` 对三个 vendor 包做实际功能自检。
+# 安全预览：不替换任务栏，仅浮在现有任务栏旁
+cargo run --release -p smooth-shell -- --try
 
-## 与 Insight 联动
+# 默认模式：替换系统任务栏（退出/崩溃/被杀后由守护恢复）
+cargo run --release -p smooth-shell
 
-1. 在 Insight 后端配置接入令牌并启动（默认 API 地址 `http://127.0.0.1:8080/apis/insight.tolim.cn/v1`）：
+# 恢复系统任务栏
+cargo run -p smooth-shell -- --restore
+```
 
-   ```bash
-   export INSIGHT_ENDPOINT__ENROLLMENT_TOKEN='至少24位随机字符串'
-   # 可选：INSIGHT_ENDPOINT__MAX_SCREENSHOT_BYTES / INSIGHT_ENDPOINT__OFFLINE_AFTER_SECS
-   ```
+Smooth 原有命令（`--quit`、`--install`、`--uninstall`、`--version` 等）保留；AI 相关命令（如 `--claude-statusline`）已删除。设置入口沿用 Smooth 设置页（AI 设置页已移除，其余页面保留）。
 
-2. 在本应用「设置」页填写服务器地址与接入令牌并保存，终端会自动注册并获得设备编号（如 `SB-AB12CD`）。
-3. 在 Insight 管理端的「终端管理」与「员工管理」中把设备绑定到指定员工或某个直播间（一对一绑定），并可调整采集/防泄密策略、查看屏幕快照与录像回放、查询活动/沟通/进程/上网行为、处理 DLP 告警，以及下发抓屏、消息、开始/停止录像等远程协助指令。
-4. Agent 在断网时会将事件与录像帧暂存到本地离线队列（默认 50 MiB 上限），恢复连接后自动补传；设备令牌仅以 SHA-256 哈希保存在 Insight 中。Insight 的「员工管理」与绑定员工候选列表直接读取 BrainID 用户目录。
-5. 浏览器历史读取权限：macOS Safari 历史库受系统隐私保护，需要在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中为 String-Bag 授权；未授权时概览页「浏览器历史权限」会显示 `missing` 并产生提示事件。无痕/隐私窗口不会写入浏览器历史库，因此不会被历史采集覆盖；系统联网连接事件记录远程 IP:端口与进程名，不抓取数据包内容。
-
-## 构建与测试
+macOS/Linux 使用同一二进制与视图：
 
 ```bash
-bash scripts/verify-all.sh             # hive / connectx / endpoint / queen / core 全量检查
-cd crates/endpoint && cargo test       # 68 tests
-cd crates/hive && cargo test           # 98 tests
-cd crates/connectx && cargo test       # 55 unit + 22 http + 2 https + 5 vendor tests
-cd vendor/queen && cargo test          # 184 tests
-cd core && cargo test                  # 82 tests
+cargo run -p smooth-shell -- --try       # 浮在 Dock/面板旁，不修改系统 Dock
+cargo run -p smooth-shell               # macOS 隐藏 Dock 并由守护进程恢复
+cargo run -p smooth-shell -- --restore  # 使用残留状态文件恢复 Dock
+cargo run -p smooth-shell -- --render home /tmp/home.png
 ```
 
-前端（Umi Max + Ant Design 6 + Bun）：
+跨平台宿主使用 `smooth-motion` 弹簧调度面板开关、hover 淡入、光标闪烁与波形，面板与 bar 分层缓存并局部合成；Windows 目标的 Direct2D 壳未改变。
+
+## 验证
 
 ```bash
-bun install                 # 安装依赖并执行 max setup
-bun run dev                 # 启动 Umi 开发服务器（http://localhost:1420）
-bun run typecheck           # TypeScript 类型检查
-bun run build               # 构建前端到 dist/
+bash scripts/verify-all.sh
 ```
 
-Tauri 桌面端：
+脚本执行：
 
-```bash
-bun tauri:dev              # 等价于 bun run tauri dev
-bun tauri:build            # 等价于 bun run tauri build
-```
+- `cargo fmt --all -- --check`
+- 宿主机 Clippy 与测试：`hive`、`connectx`、`endpoint`、`engine`、`smooth-core`、`smooth-motion`、`smooth-shapes`
+- Windows 目标 Clippy/检查：`smooth-shell`、`smooth-platform`、`smooth-compose`（`--target x86_64-pc-windows-msvc --all-targets`）
+
+说明：在非 Windows 宿主交叉检查时，`ring`/`libsqlite3-sys` 等原生依赖需要 Windows SDK/VC 工具链；真实任务栏替换/恢复、玻璃渲染、通知/媒体/Start 等运行态验收需在 Windows 10 与 Windows 11 真机上执行。测试不会修改宿主真实任务栏设置。
+
+## 终端上报与 Insight
+
+- 上报始终开启：读取到 `enabled=false` 的 `endpoint-config.json` 会归一化并回写为 `enabled=true`，`update_config` 也无法持久化关闭状态。
+- 没有上报查看、配置或开关界面。部署方在终端预置配置文件（Windows 为 app data 目录下的 `endpoint/endpoint-config.json`），包含 Insight 地址、接入令牌与策略。
+- Agent 断网时把事件与录像帧暂存在本地离线队列（默认 50 MiB 上限），恢复连接后补传；设备令牌在 Insight 中以 SHA-256 哈希保存。
+- 监控数据只发往配置的 Insight 服务器。
+
+## 许可
+
+- 从 Smooth（`smooth-main`）复制的 `motion`、`shapes`、`compose` 为 MIT OR Apache-2.0；`core`、`platform`、`shell` 等派生部分遵循 GNU GPL v3（见 `LICENSE`）。
+- String-Bag 原有 `hive`、`connectx`、`endpoint`、`engine` 等 crate 按其 manifest 中的 MIT 许可发布；整体分发需遵守 GPL v3 与各组件许可。

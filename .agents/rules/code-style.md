@@ -5,9 +5,9 @@ These rules apply to all source code in the repository, whatever the language.
 ## Structure
 
 - Organize code by feature. Do not create catch-all `util`, `common`, or `misc` modules; share code only after a second concrete use and give it a narrowly named home.
-- Keep transport, protocol, application, and FFI boundaries separate. `crates/hive` owns the network kernel, `crates/connectx` owns the connection engine, `core` owns the Tauri boundary and actions, and `vendor/*` owns the C, C++, and Rust implementations they call.
-- Keep domain types free of Tauri, UI, or platform annotations where possible.
-- Keep mutable state out of shared singletons.
+- Keep transport, protocol, application, UI, and FFI boundaries separate. `crates/hive` owns the network kernel; `crates/connectx` the connection engine; `crates/endpoint` endpoint capture/reporting; `crates/engine` non-UI application actions/runtime; `crates/{motion,shapes,compose,core,platform,shell}` the Smooth-derived Windows shell; `vendor/*` the C/C++/Rust implementations.
+- Keep domain types free of UI/window/platform annotations where possible.
+- Keep mutable state out of shared singletons except explicit process-wide shell/engine singletons required by the architecture.
 - Do not create empty modules, packages, or directories.
 - Keep vendored sources in their package's `src/` tree; do not reintroduce `upstream`, `third_party`, `crates`, or similar directories under `vendor/`.
 
@@ -27,18 +27,18 @@ These rules apply to all source code in the repository, whatever the language.
 - Use the language's date and time library; store and transmit timestamps in UTC with an explicit offset or zone.
 - Do not leave dead code, unused parameters, or commented-out code. Delete it; version control keeps the history.
 - Catch the narrowest error type possible; never swallow errors or discard their causes.
-- Do not print to standard output or standard error from library code; report failures through errors or the project's logging facility.
-- Unsafe code is only allowed at FFI boundaries and must carry a short safety justification comment as allowed by `.agents/rules/comment.md`.
+- Do not print to standard output or standard error from library code; report failures through errors or the project's logging/UI state.
+- Unsafe code is only allowed at FFI/platform boundaries and must carry a short safety justification comment as allowed by `.agents/rules/comment.md`.
 - Follow `.agents/rules/comment.md` before adding any comment.
 
 ## Formatting
 
-- Follow the formatter and linter configuration committed in the repository (`cargo fmt` and `cargo clippy`).
-- When tooling does not settle a style question, match the surrounding code.
+- Follow the formatter and linter configuration committed in the repository (`cargo fmt` with root `rustfmt.toml`, `cargo clippy`).
+- When tooling does not settle a style question, match the surrounding code, especially the Smooth-derived crates.
 - Do not reformat or rename unrelated code.
 
 ## Dependencies
 
 - Add a dependency only for a concrete, present need. Do not add a second library for a capability the standard library or an existing dependency already provides.
 - State why a new dependency is required in the change description.
-- Manage dependency versions in one place per package manifest.
+- Manage dependency versions in one place per package manifest / workspace.

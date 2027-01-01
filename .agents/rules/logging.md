@@ -12,23 +12,24 @@ These rules apply whenever code writes a log or diagnostic message.
 
 ## Format
 
-- Use the project's logging facility when one exists; do not print to standard output or standard error from library crates (`crates/hive`, `crates/connectx`, `vendor/queen`) or vendor C/C++ code.
-- Tauri actions may return structured error strings to the frontend instead of writing logs.
+- Use the project's logging facility when one exists; do not print to stdout/stderr from library crates (`hive`, `connectx`, `endpoint`, `engine`, `motion`, `shapes`, `compose`, `core`, `platform`, and shell library modules) or vendor C/C++ code.
+- The binary entry point may write a concise fatal startup error to stderr via the shell's existing failure reporting (Windows console attachment). Keep it user-facing and free of secrets.
 - Keep one declarative line per event. No banners, separators, or multi-line messages.
 
 ## Content
 
-- Never log secrets, tokens, passwords, session identifiers, full request or response bodies, or personal data that operations do not require.
+- Never log secrets, tokens, passwords, session identifiers, enrollment tokens, full request/response bodies, or personal data operations do not require.
 - Log a failure once, in the layer that handles it. Do not log and rethrow.
-- Include what an operator needs to act: operation, target identifier, and outcome.
+- Include what an operator can act on: operation, target identifier, outcome.
+- Do not log endpoint reporting status/events to any user-visible surface.
 
 ## Prohibited
 
 - Standard-output/error printing (`println!`, `eprintln!`, `dbg!`) in production library code or C/C++ vendor code.
-- Logging inside tight loops without sampling or aggregation.
+- Logging in tight loops without sampling/aggregation.
 - Logging request headers or cookies.
 - Logging raw KCP or QUIC payloads.
 
 ## Verification
 
-- Tests must not depend on printed output for assertions; assert returned values or errors.
+- Tests must not depend on printed output; assert returned values or errors.

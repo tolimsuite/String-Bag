@@ -26,14 +26,6 @@ Use a single-line Conventional Commits subject:
 
 The `!` immediately after the type marks a breaking change. Use one of `feat`, `fix`, `refactor`, `docs`, `test`, `build`, `ci`, `perf`, `style`, or `chore`.
 
-Examples:
-
-```text
-feat: add adaptive concurrency window limiter
-fix: close stale pooled connection before retry
-docs: document vendor package build inputs
-```
-
 The complete commit message must be one line that:
 
 - uses lowercase English and imperative mood;
@@ -47,9 +39,9 @@ Do not add a body, change list, or extra trailers.
 - One commit must contain one coherent change. Split unrelated edits into separate commits.
 - Stage only intended paths and hunks. Do not use `git add -A`, `git add .`, or `git commit -am`.
 - Never stage secrets, credentials, certificates, local environment files, build output, editor-generated files, lockfile noise, generated files that were not intentionally regenerated, or local CodeGraph data.
-- Frontend files (`src/`, `public/`, `config/`, `package.json`, `bun.lock`, `tsconfig.json`, `typings.d.ts`, `umi-home.png`) stay out of backend and core commits unless the task explicitly includes frontend work.
 - Do not use, pop, apply, drop, or modify a stash unless the user explicitly instructs it.
 - Put migration or impact details in the pull request or task summary, not the commit message.
+- Legacy web/frontend assets are removed; do not reintroduce or stage generated assets, `target/`, or editor files.
 
 ## Required Checks
 
